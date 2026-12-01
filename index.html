@@ -524,17 +524,21 @@ const rateOf=cur=>cur==="USD"?1:n(S.settings.rates?.[cur]);
 const legacyDate=a=>a.endDate||a.startDate||"";
 function wdLogOf(a){ let l=a&&a.wdLog; if(typeof l==="string"&&l){ try{ l=JSON.parse(l); }catch(e){ l=null; } } return Array.isArray(l)?l:null; }
 // дописывает в историю разницу между текущей прибылью и уже записанной
-function bookLog(a,log,date){
+function bookLog(a,log,date,fix){   // fix — курс и процент «замороженные» на день обновления (для старых аккаунтов)
   const out=log.map(e=>({...e})), booked=sumOf(out,"net"), delta=Math.max(0,netOf(a))-booked;
-  if(Math.abs(delta)<0.005) return {log:out,ok:true};
+  if(Math.abs(delta)<0.01) return {log:out,ok:true};   // копейки от округления не пишем — иначе бесконечные мелкие записи
   let rate,pct,g,fee;
   if(delta<0&&booked>0){   // прибыль уменьшили (исправили сумму) — откатываем по тем же курсу и доле
     const G=sumOf(out,"g"), F=sumOf(out,"fee"); g=delta*G/booked; fee=G?g*F/G:0; rate=G?booked/G:0; pct=G?F/G*100:0;
-  } else { rate=rateOf(a.currency); if(!(rate>0)) return {log:out,ok:false}; pct=n(partnerOf(a).pct); g=delta/rate; fee=g*pct/100; }
+  } else { rate=fix?.rate||rateOf(a.currency); if(!(rate>0)) return {log:out,ok:false}; pct=fix&&fix.pct!=null?fix.pct:n(partnerOf(a).pct); g=delta/rate; fee=g*pct/100; }
   out.push({d:date,net:r2(delta),rate:Math.round(rate*10000)/10000,pct:r2(pct),g:r2(g),fee:r2(fee)});
   return {log:out,ok:true}; }
-// аккаунт без истории (заведён до обновления) — одной записью по сегодняшнему курсу на дату окончания/запуска
-function legacyLog(a){ const r=bookLog(a,[],legacyDate(a)); return r.ok?r.log:null; }
+// аккаунт без истории (заведён до обновления) — одной записью на дату окончания/запуска,
+// по курсу и проценту, которые владелец «заморозил» один раз (settings/freeze), — без записи в каждый аккаунт
+function legacyLog(a){ const fz=S.freeze; let fix;
+  if(fz){ const rate=a.currency==="USD"?1:n((fz.rates||{})[a.currency]); const p=(Array.isArray(fz.partners)?fz.partners:[]).find(x=>x.id===partnerOf(a).id);
+    if(rate>0) fix={rate,pct:p?n(p.pct):n(partnerOf(a).pct)}; }
+  const r=bookLog(a,[],legacyDate(a),fix); return r.ok?r.log:null; }
 // сменили партнёра у аккаунта — пересчитываем долю под его процент
 function repct(log,a){ const p=n(partnerOf(a).pct); return log.map(e=>({...e,pct:p,fee:r2(n(e.g)*p/100)})); }
 function calc(a){
@@ -545,22 +549,22 @@ function calc(a){
   if(!r.ok) return {net,fee:null,g:null,log:null};
   return {net,fee:r2(sumOf(r.log,"fee")),g:r2(sumOf(r.log,"g")),log:r.log};
 }
-// у владельца при входе: старым аккаунтам фиксируем долю по сегодняшнему курсу (один раз),
-// а если «Выведено» поменяли в старой версии сайта и история не записалась — дописываем её сегодняшним днём
+// у владельца при входе: (1) один раз «замораживаем» курсы и проценты — по ним считается доля всех старых аккаунтов,
+// одной записью вместо сотен; (2) если «Выведено» поменяли в старой версии сайта и история не записалась — дописываем её
 async function migrateFees(){
   if(S._migr||!S.db||Store.me?.role!=="owner") return; S._migr=true;
-  const ops=[]; let legacy=0;
-  for(const a of S.accounts){ const saved=wdLogOf(a);
-    if(!saved){ const log=legacyLog(a); if(!log||!log.length) continue;
-      const fee=r2(sumOf(log,"fee")), paid=(a.feePaid===true||a.feePaid==="TRUE")?fee:0; legacy++;
-      ops.push({op:"update",path:"accounts/"+a.id,data:{wdLog:log,feePartner:partnerOf(a).id,feePaidAmt:paid,feePaid:paid>0}}); continue; }
+  if(!S.freeze&&Object.keys(S.settings.rates||{}).length){
+    try{ await writeOps([{op:"set",path:"settings/freeze",data:{rates:{...S.settings.rates},partners:partners().map(p=>({id:p.id,pct:n(p.pct)})),ratesUpdatedAt:localToday()}}]);
+      const k=S.accounts.filter(a=>!wdLogOf(a)&&netOf(a)>0).length; if(k) toast(`Доля партнёра по старым аккаунтам зафиксирована по курсу на сегодня: ${k} акк.`); }
+    catch(e){ S._migr=false; return; } }
+  const ops=[];
+  for(const a of S.accounts){ const saved=wdLogOf(a); if(!saved) continue;   // старые без истории считаются по «заморозке», писать в них не нужно
     let log=saved.map(e=>({...e})), changed=false;
     if(legacyDate(a)&&log.some(e=>!e.d)){ log.forEach(e=>{ if(!e.d) e.d=legacyDate(a); }); changed=true; }
     if(a.feePartner&&a.feePartner!==partnerOf(a).id){ log=repct(log,a); changed=true; }
     const r=bookLog(a,log,localToday()); if(r.ok&&r.log.length!==log.length){ log=r.log; changed=true; }
     if(changed) ops.push({op:"update",path:"accounts/"+a.id,data:{wdLog:log,feePartner:partnerOf(a).id}}); }
-  for(let i=0;i<ops.length;i+=10){ try{ await writeOps(ops.slice(i,i+10)); }catch(e){ S._migr=false; return; } }   // мелкими пачками — сервер не занят надолго
-  if(legacy) toast(`Доля партнёра зафиксирована по сегодняшнему курсу: ${legacy} акк.`);
+  for(let i=0;i<ops.length;i+=10){ try{ await writeOps(ops.slice(i,i+10)); }catch(e){ S._migr=false; return; } }
 }
 // сколько партнёру всего, сколько уже отдали, сколько должны
 function feeState(a){ const {fee}=calc(a); if(fee===null) return {fee:null,paid:0,owe:0};
@@ -1832,7 +1836,7 @@ $("work").addEventListener("click",async e=>{
   $("login").hidden=true; $("btnLogout").hidden=false; $("btnMe").hidden=false;
   const db=DB; S.db=db; S.user=USER; S.uid=Store.me.id;
   initWork();
-  db.doc("settings/main").onSnapshot(s=>{ if(s.exists){ const d=s.data(); S.settings={partners:structuredClone(d.partners||[]),feePct:d.feePct??35,rates:{...(d.rates||{})},ratesUpdatedAt:d.ratesUpdatedAt||"",googleRates:d.googleRates||[],hidden:structuredClone(d.hidden||{})}; } render(); });
+  db.doc("settings/main").onSnapshot(s=>{ S.freeze=(Store.data.settings||[]).find(x=>x.id==="freeze")||null; if(s.exists){ const d=s.data(); S.settings={partners:structuredClone(d.partners||[]),feePct:d.feePct??35,rates:{...(d.rates||{})},ratesUpdatedAt:d.ratesUpdatedAt||"",googleRates:d.googleRates||[],hidden:structuredClone(d.hidden||{})}; } render(); });
   db.collection("tasks").onSnapshot(s=>{ S.tasks=s.docs.map(d=>({id:d.id,...d.data()})); updateTaskBadge(); if(S.view==="tasks") renderTasks();
     if(S.editing&&S.editing.id&&$("accTasks")) $("accTasks").innerHTML=S.tasks.filter(t=>t.accountId===S.editing.id&&!t.done).sort((x,y)=>((x.due||"9")+(x.time||"")).localeCompare((y.due||"9")+(y.time||""))).map(t=>taskItem(t,true)).join("")||'<div class="hint">Открытых задач нет.</div>'; });
   db.collection("cards").onSnapshot(s=>{ S.cards=s.docs.map(d=>({id:d.id,...d.data()}));
