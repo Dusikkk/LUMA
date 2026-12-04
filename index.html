@@ -327,6 +327,31 @@ input[type=date]{color-scheme:dark}
 .drawer.wide{width:min(980px,100%)}
 .feeedit{background:none;border:0;padding:0 0 0 8px;color:var(--muted);font:inherit;font-size:12px;text-decoration:underline;cursor:pointer}
 label.f[hidden]{display:none}
+#saveFail{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;gap:8px;width:min(720px,calc(100% - 32px))}
+#saveFail[hidden]{display:none}
+.sfrow{display:flex;align-items:center;gap:10px;background:#3A1219;border:1px solid var(--neg);color:var(--ink);border-radius:12px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.5);font-size:14px}
+.sfrow span{flex:1;min-width:0}
+@media (max-width:640px){ .sfrow{flex-wrap:wrap} }
+.cfilters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.cfilters input{flex:1;min-width:220px;border:1px solid var(--line2);background:var(--panel);border-radius:10px;padding:10px 12px;color:var(--ink);font:inherit}
+.cfilters select{border:1px solid var(--line2);background:var(--panel);border-radius:10px;padding:10px 12px;color:var(--ink);font:inherit;max-width:100%}
+table.cardt{min-width:820px}
+table.cardt td{vertical-align:top}
+.cnum{letter-spacing:.02em;white-space:nowrap}
+.csm{width:28px;height:26px;font-size:13px;margin-left:6px;vertical-align:middle}
+.cvvb{background:none;border:0;padding:0;color:var(--muted);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline dotted}
+.cbook{margin-bottom:4px;font-size:13px}
+.sdot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:1px}
+.cbank{display:inline-block;margin-top:5px;background:var(--panel);border:1px solid var(--line2);border-radius:8px;padding:2px 8px;color:var(--ink);font:inherit;font-size:12px;cursor:pointer}
+.cbank.empty{border-style:dashed;color:var(--muted)}
+.cbank:hover{border-color:var(--v1)}
+.cbankin{margin-top:5px;width:180px;border:1px solid var(--v1);background:var(--panel);border-radius:8px;padding:4px 8px;color:var(--ink);font:inherit;font-size:12px}
+@media (max-width:640px){ table.cardt{min-width:0} table.cardt thead{display:none} table.cardt tr{display:block;border-top:1px solid var(--line);padding:10px 0}
+  table.cardt tr:first-child{border-top:0} table.cardt td{display:block;border:0;padding:3px 0;text-align:left}
+  table.cardt td[data-l]::before{content:attr(data-l);display:block;font-size:11px;color:var(--muted);margin-top:4px} table.cardt td.r{text-align:left} }
+.cuse{background:var(--panel);border:1px solid var(--line2);border-radius:8px;padding:3px 8px;margin:2px 6px 2px 0;color:var(--ink);font:inherit;font-size:12px;cursor:pointer}
+.cuse:hover{border-color:var(--v1)}
+.f input.bad{border-color:var(--neg)}
 .imp-map{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(130px,200px);gap:6px 12px;align-items:center;font-size:13px}
 .imp-map .h{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .imp-map .v{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -385,6 +410,7 @@ textarea{resize:vertical;min-height:64px}
 
   <div class="views" role="tablist">
     <button class="vtab on" data-view="home" role="tab">Конторы</button>
+    <button class="vtab" data-view="cardsv" role="tab">Карты</button>
     <button class="vtab" data-view="tasks" role="tab">Задачи <span class="tbadge" id="tbadge" hidden></span></button>
     <button class="vtab" data-view="work" role="tab" id="workTab">Работа</button>
     <button class="vtab" data-view="fin" role="tab" id="finTab" hidden>Финансы</button>
@@ -392,6 +418,7 @@ textarea{resize:vertical;min-height:64px}
   </div>
   <div id="notice"></div>
   <div id="analytics" hidden></div>
+  <div id="cardsv" hidden></div>
   <div id="work" hidden></div>
   <div id="fin" hidden></div>
   <div id="tasks" hidden>
@@ -590,7 +617,8 @@ function filtered(){
     if (unpaid && !(feeState(a).owe>0)) return false;
     if (q){
       const hay=[a.label,a.bookmaker,a.email,a.login,a.owner,a.phone,a.card,a.country,a.notes,a.cardNumber].join(" ").toLowerCase();
-      if (!hay.includes(q)) return false;
+      const qd=q.replace(/[\s-]/g,"");
+      if (!hay.includes(q) && !(/^\d{4,}$/.test(qd) && cardKey(a.cardNumber).includes(qd))) return false;
     }
     return true;
   });
@@ -723,13 +751,14 @@ function openCard(c){
 }
 function showView(v){
   S.view=v;
-  $("home").hidden=v!=="home"; $("accView").hidden=v!=="card"; $("analytics").hidden=v!=="analytics"; $("tasks").hidden=v!=="tasks"; $("work").hidden=v!=="work"; $("fin").hidden=v!=="fin";
+  $("home").hidden=v!=="home"; $("accView").hidden=v!=="card"; $("analytics").hidden=v!=="analytics"; $("tasks").hidden=v!=="tasks"; $("work").hidden=v!=="work"; $("fin").hidden=v!=="fin"; $("cardsv").hidden=v!=="cardsv";
   document.querySelectorAll(".vtab").forEach(b=>b.classList.toggle("on", b.dataset.view===(v==="card"?"home":v)));
   $("btnNew").hidden=v!=="home"; $("btnImport").hidden=v!=="home";
   if(v==="analytics") renderAnalytics();
   if(v==="tasks") renderTasks();
   if(v==="work") renderWork();
   if(v==="fin") renderFin();
+  if(v==="cardsv") renderCards();
   if(v==="home"){ S.card=null; render(); }
 }
 function openCardForm(){
@@ -1197,6 +1226,7 @@ function render(){
   updateTaskBadge(); if(S.view==="tasks") renderTasks();
   if (S.view==="home"||!S.view){ renderHome(); }
   if (S.view==="fin") renderFin();   // поправили аккаунт прямо из Финансов — суммы и список обновляются сразу
+  if (S.view==="cardsv") renderCardRows();
   if (S.card){ const c=S.card; const cnt=S.accounts.filter(a=>inCard(a,c)).length;
     $("detTitle").innerHTML=`<span class="bflag">${flag(c.country)||"🏳️"}</span><div>${esc(c.bookmaker)}<small>${esc(c.country||"")}${c.currency?" · "+esc(c.currency):""} · ${cnt} акк.</small></div>`;
     }
@@ -1337,6 +1367,20 @@ function readForm(){
   const a=S.editing;
   $("dBody").querySelectorAll("[name]").forEach(el=>{ a[el.name]= el.type==="checkbox"?el.checked:el.value.trim(); });
 }
+// дата рождения: можно вставить в любом привычном виде (12.05.1990, 12/5/90, 1990-05-12, 12051990) → храним гггг-мм-дд
+function parseBirth(v){ v=String(v||"").trim(); if(!v) return ""; if(!/\d/.test(v)) return null;
+  v=v.replace(/[^\d./\-\s]/g," ").replace(/^[^\d]+|[^\d]+$/g,"");
+  let m, d, mo, y;
+  if((m=v.match(/^(\d{4})[-./\s]+(\d{1,2})[-./\s]+(\d{1,2})/))) [y,mo,d]=[m[1],m[2],m[3]];
+  else if((m=v.match(/^(\d{1,2})[-./\s]+(\d{1,2})[-./\s]+(\d{4}|\d{2})$/))) [d,mo,y]=[m[1],m[2],m[3]];
+  else if((m=v.match(/^(\d{2})(\d{2})(\d{4})$/))) [d,mo,y]=[m[1],m[2],m[3]];
+  else return null;
+  if(y.length===2) y=(+y>new Date().getFullYear()%100?"19":"20")+y;
+  const dt=new Date(+y,+mo-1,+d); if(dt.getFullYear()!==+y||dt.getMonth()!==+mo-1||dt.getDate()!==+d||+y<1900||dt>new Date()) return null;
+  return `${y}-${String(mo).padStart(2,"0")}-${String(d).padStart(2,"0")}`; }
+const birthShow=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||"")?v.split("-").reverse().join("."):(v||"");
+// одна карта в нескольких аккаунтах: где ещё используется (сравниваем только цифры номера)
+const cardKey=v=>String(v||"").replace(/\D/g,"");
 // в этой конторе (контора + страна) уже кто-то входит по логину — показываем поле сразу
 function loginCard(a){ const c={bookmaker:a.bookmaker||"Без конторы",country:a.country||""}; return S.accounts.some(x=>x.id!==a.id&&x.login&&inCard(x,c)); }
 // блок «Деньги» в карточке аккаунта
@@ -1369,7 +1413,7 @@ function drawAccount(){
         :`<div class="full"><button type="button" class="feeedit" id="addLogin" style="padding:0">+ логин (если вход не по почте)</button></div>`}
       <label class="f">Пароль от аккаунта<span class="pwf"><input type="password" name="accPassword" value="${esc(a.accPassword||"")}" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
         <button type="button" class="pwb" data-pwshow title="Показать" aria-label="Показать пароль">👁</button><button type="button" class="pwb" data-pwcopy title="Скопировать" aria-label="Скопировать пароль">⧉</button></span></label>
-      <label class="f">Дата рождения<input type="date" name="birthDate" value="${esc(a.birthDate||"")}" min="1920-01-01" max="${localToday()}"></label>
+      <label class="f">Дата рождения<input name="birthDate" value="${esc(birthShow(a.birthDate))}" placeholder="дд.мм.гггг — можно вставить" inputmode="numeric" autocomplete="off" data-bdate></label>
       ${chipField("method","Способ депозита",a.method,mergeU(METHOD_PRESET,uniq("method")),{full:true})}
     </div>
 
@@ -1461,6 +1505,9 @@ function drawAccount(){
   $("dBody").querySelector("[data-pwshow]").onclick=e=>{ const sh=pwI.type==="password"; pwI.type=sh?"text":"password"; e.currentTarget.classList.toggle("on",sh); };
   $("dBody").querySelectorAll("[data-copy]").forEach(b=>b.onclick=async()=>{ const i=$("dBody").querySelector(`[name=${b.dataset.copy}]`); if(!i||!i.value) return;
     try{ await navigator.clipboard.writeText(i.value); toast("Логин скопирован"); }catch(_){ i.select(); toast("Выделено — нажмите Ctrl+C"); } });
+  { const bi=$("dBody").querySelector("[data-bdate]"); if(bi){
+    const norm=()=>{ const x=parseBirth(bi.value); bi.classList.toggle("bad",x===null); bi.title=x===null?"Не похоже на дату — формат дд.мм.гггг":""; if(x) bi.value=birthShow(x); };
+    bi.addEventListener("blur",norm); bi.addEventListener("paste",()=>setTimeout(norm,0)); bi.addEventListener("input",()=>bi.classList.remove("bad")); } }
   if($("addLogin")) $("addLogin").onclick=()=>{ readForm(); a._showLogin=true; drawAccount(); $("dBody").querySelector("input[name=login]")?.focus(); };
   $("dBody").querySelector("[data-pwcopy]").onclick=async()=>{ if(!pwI.value) return; try{ await navigator.clipboard.writeText(pwI.value); toast("Пароль скопирован"); }catch(_){ pwI.type="text"; pwI.select(); toast("Выделено — нажмите Ctrl+C"); } };
   $("bQuick").onclick=e=>{ const c=e.target.closest("[data-breason]"); if(!c) return; $("dBody").querySelector("[name=_bReason]").value=c.dataset.breason;
@@ -1475,11 +1522,13 @@ function drawAccount(){
 async function saveAccount(){
   if (!S.db) return toast("База не подключена.");
   readForm(); const a=S.editing; const doc={};
+  { const bd=parseBirth(a.birthDate); if(bd===null){ const bi=$("dBody").querySelector("[data-bdate]"); bi?.classList.add("bad"); bi?.focus();
+      toast(`Дата рождения «${a.birthDate}» не похожа на дату — напишите как 12.05.1990`); return; } a.birthDate=bd; }
   // заполнили «Что случилось», но не нажали «Добавить запись» — всё равно сохраняем запись
   if(a._bReason){ a.blocks=[...(a.blocks||[]),{reason:a._bReason,date:a._bDate||localToday(),note:a._bNote||"",stage:a._bStage||"",resolved:false}];
     ["_bReason","_bNote","_bStage"].forEach(k=>{ const el=$("dBody").querySelector(`[name=${k}]`); if(el) el.value=""; }); a._bReason=a._bNote=a._bStage=""; }
   const pendingTask=$("atText")?.value.trim();   // то же для задачи без «Добавить задачу»
-  for (const k of ["startDate","endDate","label","status","bookmaker","country","owner","phone","email","accPassword","login","birthDate","card","method","cardHolder","cardNumber","cardExp","cardCvv","currency","deposit","withdrawn","expenses","notes"]) doc[k]=a[k]??"";
+  for (const k of ["startDate","endDate","label","status","bookmaker","country","owner","phone","email","accPassword","login","birthDate","card","method","cardHolder","cardNumber","cardExp","cardCvv","cardBank","currency","deposit","withdrawn","expenses","notes"]) doc[k]=a[k]??"";
   doc.currency=(doc.currency||"").toUpperCase();
   doc.feePaid=!!a.feePaid; doc.blocks=structuredClone(a.blocks||[]);
   { const prev=a.id?S.accounts.find(x=>x.id===a.id):null;
@@ -1499,16 +1548,27 @@ async function saveAccount(){
     let paid=was.paid; if(!!a.feePaid!==wasPaid) paid=a.feePaid?fee:0;   // галочку не трогали — оплаченное остаётся как было
     doc.feePaidAmt=r2(Math.max(0,Math.min(paid,fee))); doc.feePaid=fee>0&&doc.feePaidAmt>=fee-0.005; }
   doc.updatedAt=new Date().toISOString(); doc.updatedBy=S.uid||"";
-  const btn=$("dSave"); btn.disabled=true; btn.textContent="Сохраняю…";
-  try{
-    const ref=a.id?S.db.collection("accounts").doc(a.id):S.db.collection("accounts").doc();
-    await ref.set(doc);
-    if(pendingTask&&a.id&&await addTask(pendingTask,$("atDate")?.value||"",$("atTime")?.value||"",a.id,$("atWho")?.value)) $("atText").value="";
-    LS.set("last",{bookmaker:doc.bookmaker,country:doc.country,currency:doc.currency,method:doc.method,card:doc.card}); closeDrawer();
-  }catch(e){ btn.disabled=false; btn.textContent="Сохранить";
-    toast(e?.code==="invalid_argument"?"Нет прав на запись. Попросите владельца дать доступ «Contributor».":
-          e?.code==="quota_exceeded"?"База заполнена, удалите старые аккаунты.":"Не сохранилось, попробуйте ещё раз."); }
+  // изменения сразу на экране и окно закрывается; Google подтверждает в фоне. Не принял — плашка «Открыть и сохранить ещё раз»
+  const ref=a.id?S.db.collection("accounts").doc(a.id):S.db.collection("accounts").doc();
+  const task=pendingTask&&a.id?[pendingTask,$("atDate")?.value||"",$("atTime")?.value||"",a.id,$("atWho")?.value]:null;
+  const saving=ref.set(doc);
+  LS.set("last",{bookmaker:doc.bookmaker,country:doc.country,currency:doc.currency,method:doc.method,card:doc.card}); closeDrawer();
+  try{ await saving; if(task) await addTask(...task); }
+  catch(e){ failedSave(a, e?.code==="invalid_argument"?"нет прав на запись":e?.code==="quota_exceeded"?"база заполнена":(e?.message||"нет связи с сервером")); }
 }
+// не сохранилось в фоне — заметная плашка, введённое не теряется
+function failedSave(a,msg){ (S.failed ||= []).push({a,msg}); drawFailed(); }
+function drawFailed(){ let el=$("saveFail");
+  if(!el){ el=document.createElement("div"); el.id="saveFail"; el.setAttribute("role","alert"); document.body.append(el);
+    el.addEventListener("click",ev=>{ const o=ev.target.closest("[data-sfopen]"), x=ev.target.closest("[data-sfx]");
+      if(o){ const f=S.failed.splice(+o.dataset.sfopen,1)[0]; drawFailed(); reopenAccount(f.a); }
+      if(x){ S.failed.splice(+x.dataset.sfx,1); drawFailed(); } }); }
+  el.hidden=!S.failed.length;
+  el.innerHTML=S.failed.map((f,i)=>`<div class="sfrow"><span>Не сохранилось: <b>${esc(f.a.label||"новый аккаунт")}</b> — ${esc(f.msg)}</span>
+    <button class="btn primary" data-sfopen="${i}">Открыть и сохранить ещё раз</button><button class="tdel" data-sfx="${i}" aria-label="Скрыть" title="Скрыть">×</button></div>`).join(""); }
+function reopenAccount(a){ S.editing=a; S.editingCard=false; $("dTitle").textContent=a.id?(a.label||"Аккаунт"):"Новый аккаунт"; drawAccount();
+  $("dFoot").innerHTML=`<span></span><div class="actions"><button class="btn" id="dCancel">Отмена</button><button class="btn primary" id="dSave">Сохранить</button></div>`;
+  $("dCancel").onclick=closeDrawer; $("dSave").onclick=saveAccount; openDrawer(); }
 async function deleteAccount(){
   if (!(await ask("Удалить аккаунт из базы?","Удалить"))) return;
   try{ await S.db.collection("accounts").doc(S.editing.id).delete(); closeDrawer(); }
@@ -1584,6 +1644,74 @@ document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&$("drawer").classL
 
 S.view="home";
 render();
+
+/* ================= вкладка «Карты»: где каждая карта уже была и где ещё нет ================= */
+function cardList(){ const m={};
+  for(const a of S.accounts){ const k=cardKey(a.cardNumber); if(k.length<12) continue;
+    const c=m[k] ||= {k,accs:[],h:{},e:{},v:{},b:{},mt:{}}; c.accs.push(a);
+    if(a.cardBank) c.b[a.cardBank]=(c.b[a.cardBank]||0)+1; if(a.method) c.mt[a.method]=(c.mt[a.method]||0)+1;
+    if(a.cardHolder) c.h[a.cardHolder]=(c.h[a.cardHolder]||0)+1; if(a.cardExp) c.e[a.cardExp]=(c.e[a.cardExp]||0)+1; if(a.cardCvv) c.v[a.cardCvv]=(c.v[a.cardCvv]||0)+1; }
+  const top=o=>Object.entries(o).sort((x,y)=>y[1]-x[1])[0]?.[0]||"";   // если в аккаунтах разнобой — берём то, что вписано чаще
+  return Object.values(m).map(c=>{ const bank=top(c.b), fromM=bank?"":top(c.mt);
+    return {k:c.k,accs:c.accs,holder:top(c.h),exp:top(c.e),cvv:top(c.v),bank:bank||fromM,bankFromMethod:!!fromM}; }); }
+const bookName=c=>`${flag(c.country)?flag(c.country)+" ":""}${c.bookmaker}${c.country?" · "+c.country:""}`;
+function renderCards(){
+  const books=allCards().sort((x,y)=>(x.bookmaker+x.country).localeCompare(y.bookmaker+y.country));
+  S.cfree=books.some(b=>ckey(b.bookmaker,b.country)===S.cfree)?S.cfree:"";
+  $("cardsv").innerHTML=`
+    <div class="cfilters">
+      <input id="cq" placeholder="Поиск: номер карты, держатель, контора, аккаунт" value="${esc(S.cq||"")}" autocomplete="off">
+      <select id="cbankf" aria-label="Банк"><option value="">Все банки</option>${[...new Set(cardList().map(c=>c.bank).filter(Boolean))].sort().map(b=>`<option ${S.cbankf===b?"selected":""}>${esc(b)}</option>`).join("")}<option value="—" ${S.cbankf==="—"?"selected":""}>Без метки</option></select>
+      <select id="cfree" aria-label="Свободна для конторы"><option value="">Все карты</option>${books.map(b=>{ const k=ckey(b.bookmaker,b.country);
+        return `<option value="${esc(k)}" ${S.cfree===k?"selected":""}>Ещё не была в: ${esc(bookName(b))}</option>`; }).join("")}</select>
+    </div>
+    <div id="crows"></div><datalist id="dlBanks">${[...new Set(cardList().map(c=>c.bank).filter(Boolean))].sort().map(b=>`<option value="${esc(b)}">`).join("")}</datalist>`;
+  $("cq").oninput=()=>{ S.cq=$("cq").value; renderCardRows(); };
+  $("cfree").onchange=()=>{ S.cfree=$("cfree").value; renderCardRows(); };
+  $("cbankf").onchange=()=>{ S.cbankf=$("cbankf").value; renderCardRows(); };
+  renderCardRows();
+}
+function renderCardRows(){ const box=$("crows"); if(!box) return;
+  if(document.activeElement?.classList?.contains("cbankin")) return;   // не мешаем, пока вписывают метку
+  { const banks=[...new Set(cardList().map(c=>c.bank).filter(Boolean))].sort(), f=$("cbankf");   // список банков обновляется сам
+    if(f){ if(S.cbankf&&S.cbankf!=="—"&&!banks.includes(S.cbankf)) S.cbankf="";
+      f.innerHTML=`<option value="">Все банки</option>${banks.map(b=>`<option ${S.cbankf===b?"selected":""}>${esc(b)}</option>`).join("")}<option value="—" ${S.cbankf==="—"?"selected":""}>Без метки</option>`; }
+    const dl=$("dlBanks"); if(dl) dl.innerHTML=banks.map(b=>`<option value="${esc(b)}">`).join(""); }
+  const books=allCards().sort((x,y)=>(x.bookmaker+x.country).localeCompare(y.bookmaker+y.country));
+  const all=cardList(), q=(S.cq||"").trim().toLowerCase(), qd=q.replace(/[\s-]/g,"");
+  let L=all.filter(c=>!S.cfree||!c.accs.some(a=>ckey(a.bookmaker,a.country)===S.cfree));
+  if(S.cbankf) L=L.filter(c=>S.cbankf==="—"?!c.bank:c.bank===S.cbankf);
+  if(q) L=L.filter(c=>(/^\d{3,}$/.test(qd)&&c.k.includes(qd))||[c.holder,c.bank,...c.accs.flatMap(a=>[a.label,a.bookmaker,a.country,a.owner])].join(" ").toLowerCase().includes(q));
+  L.sort((x,y)=>x.accs.length-y.accs.length||x.k.slice(-4).localeCompare(y.k.slice(-4)));   // сверху — реже использованные
+  const fmtNum=k=>k.replace(/(\d{4})(?=\d)/g,"$1 ");
+  box.innerHTML=`<div class="muted" style="margin:4px 2px 10px;font-size:13px">${all.length} карт${S.cfree||q||S.cbankf?` · показано ${L.length}`:""}${S.cfree?` · все показанные ещё ни разу не были в выбранной конторе`:""}</div>
+    ${L.length?`<div class="box"><table class="cardt"><thead><tr><th>Карта</th><th>Срок · CVV</th><th class="r">Акк.</th><th>Где уже была</th><th>Ещё не была</th></tr></thead><tbody>
+    ${L.map(c=>{ const by={}; c.accs.forEach(a=>(by[ckey(a.bookmaker,a.country)] ||= {b:{bookmaker:a.bookmaker||"Без конторы",country:a.country||""},l:[]}).l.push(a));
+      const used=new Set(Object.keys(by)), free=books.filter(b=>!used.has(ckey(b.bookmaker,b.country)));
+      return `<tr>
+        <td><span class="cnum num">${fmtNum(c.k)}</span><button class="pwb csm" data-ccopy="${c.k}" title="Скопировать номер" aria-label="Скопировать номер">⧉</button>
+          <div class="muted" style="font-size:12px">${esc(c.holder||"держатель не указан")}</div>
+          <button class="cbank ${c.bank?"":"empty"}" data-cbank="${c.k}" title="${c.bankFromMethod?"Взято из «Способа депозита» — нажмите, чтобы задать метку":"Нажмите, чтобы изменить"}">${c.bank?`🏦 ${esc(c.bank)}${c.bankFromMethod?' <span class="muted">· из способа деп.</span>':""}`:"+ банк"}</button></td>
+        <td class="num" data-l="Срок · CVV">${esc(c.exp||"—")}<br>${c.cvv?`<button class="cvvb" data-cvv="${esc(c.cvv)}" title="Показать CVV">CVV •••</button>`:'<span class="muted">—</span>'}</td>
+        <td class="r num" data-l="Аккаунтов">${c.accs.length}</td>
+        <td data-l="Где уже была">${Object.values(by).map(g=>`<div class="cbook"><b>${esc(bookName(g.b))}</b> ${g.l.map(a=>`<button class="cuse" data-open="${esc(a.id)}" title="${esc((STATUSES[a.status]||STATUSES.active).t)}"><i class="sdot" style="background:${(STATUSES[a.status]||STATUSES.active).col}"></i>${esc(a.label||"Без номера")}</button>`).join("")}</div>`).join("")}</td>
+        <td class="muted" style="font-size:12px" data-l="Ещё не была">${free.length?free.map(b=>esc(bookName(b))).join("<br>"):"—"}</td></tr>`; }).join("")}
+    </tbody></table></div>`:`<div class="box empty">${all.length?"Под фильтр ни одна карта не подходит.":"Карт пока нет — они появятся здесь, когда в аккаунтах будет вписан «Номер карты»."}</div>`}`;
+}
+// метка банка: пишется во все аккаунты с этой картой
+async function setCardBank(k,v){ const accs=S.accounts.filter(a=>cardKey(a.cardNumber)===k&&(a.cardBank||"")!==v); if(!accs.length) return;
+  try{ await writeOps(accs.map(a=>({op:"update",path:"accounts/"+a.id,data:{cardBank:v}}))); toast(v?`Метка «${v}» сохранена`:"Метка убрана"); }
+  catch(e){ toast("Не сохранилось, попробуйте ещё раз."); } }
+$("cardsv").addEventListener("click",async e=>{
+  const bk=e.target.closest("[data-cbank]"); if(bk){ const k=bk.dataset.cbank, cur=(cardList().find(c=>c.k===k)||{}).bank||"";
+    const inp=document.createElement("input"); inp.className="cbankin"; inp.value=cur; inp.placeholder="Банк, например Revolut"; inp.setAttribute("list","dlBanks");
+    let done=false; const fin=async save=>{ if(done) return; done=true; inp.blur(); const v=inp.value.trim(); if(save&&v!==cur) await setCardBank(k,v); renderCardRows(); };
+    inp.addEventListener("keydown",ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); fin(true); } if(ev.key==="Escape") fin(false); });
+    inp.addEventListener("blur",()=>fin(true)); bk.replaceWith(inp); inp.focus(); inp.select(); return; }
+  const o=e.target.closest("[data-open]"); if(o) return openAccount(o.dataset.open);
+  const cp=e.target.closest("[data-ccopy]"); if(cp){ try{ await navigator.clipboard.writeText(cp.dataset.ccopy); toast("Номер карты скопирован"); }catch(_){ toast(fmtCardForCopy(cp.dataset.ccopy)); } return; }
+  const cv=e.target.closest("[data-cvv]"); if(cv){ cv.textContent=cv.textContent==="CVV •••"?"CVV "+cv.dataset.cvv:"CVV •••"; } });
+const fmtCardForCopy=k=>"Номер: "+k;
 
 /* ================= импорт из Google Таблицы ================= */
 const IMP_FIELDS=[["","— не переносить"],["label","Номер / название"],["owner","Владелец (ФИО)"],["email","Почта"],["accPassword","Пароль"],["login","Логин (юзернейм)"],["phone","Телефон"],
@@ -1767,11 +1895,15 @@ async function syncNow(fresh){
     catch(e){ if(e.code!=="auth") $("syncState").textContent=e.message||"Нет связи с сервером"; throw e; }
     finally{ syncing=null; } })();
   return syncing; }
+addEventListener("beforeunload",e=>{ if(pendingOps.length){ e.preventDefault(); e.returnValue=""; } });   // закрыли вкладку, пока сохраняется
 async function writeOps(ops){ pendingOps.push(...ops); ops.forEach(localApply); notifyAll();
+  { const st=$("syncState"); if(st&&!/сохраняю/.test(st.textContent)) st.textContent+=" · сохраняю…"; }
   const send=writeChain.then(()=>API.call("write",{ops}));   // записи уходят строго по очереди — сервер не перепутает порядок
   writeChain=send.catch(()=>{});
   try{ await send; }
-  finally{ ops.forEach(op=>{ const i=pendingOps.indexOf(op); if(i>-1) pendingOps.splice(i,1); }); syncNow(true).catch(()=>{}); } }
+  finally{ ops.forEach(op=>{ const i=pendingOps.indexOf(op); if(i>-1) pendingOps.splice(i,1); });
+    if(!pendingOps.length){ const st=$("syncState"); if(st) st.textContent=st.textContent.replace(" · сохраняю…",""); }
+    syncNow(true).catch(()=>{}); } }
 function ref(path){ return {
   path, set:d=>writeOps([{op:"set",path,data:d}]), update:d=>writeOps([{op:"update",path,data:d}]), delete:()=>writeOps([{op:"delete",path}]),
   onSnapshot(fn){ const s={path,fn,doc:true}; Store.subs.add(s); fn(docSnap(path)); return ()=>Store.subs.delete(s); } }; }
