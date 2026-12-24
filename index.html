@@ -181,6 +181,8 @@ input[type=time]{color-scheme:dark}
 .advrow input[data-advamt]{width:120px}
 .advrow .grow{flex:1 1 180px}
 .ptag.adv{background:#0F2640;color:#6FB8FF}
+.ptag.fine{background:#3A1218;color:#FF6E88}
+.ptag.warn{background:#2E2410;color:#FFC24D}
 .wcard{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:15px 16px;margin-bottom:12px}
 .wcard .wh{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .wcard .wname{font-size:18px;font-weight:700;flex:1}
@@ -854,12 +856,30 @@ const money=v=>"$"+fmt(v, Math.round(v)===v?0:2);
 function payIndex(pays){ const s=new Set(); pays.forEach(p=>(p.entryIds||[]).forEach(id=>s.add(id))); return s; }
 function sumE(list){ return list.reduce((x,e)=>x+n(e.price)*(n(e.qty)||1),0); }
 function weekStart(){ const d=new Date(); d.setDate(d.getDate()-((d.getDay()+6)%7)); return dstr(d); }
-// аванс = выплачено больше, чем стоят закрытые выплатами записи; он вычитается из следующей выплаты
-function stats(entries,pays){ const paidIds=payIndex(pays); const unpaid=entries.filter(e=>!paidIds.has(e.id));
-  const paidSum=pays.reduce((x,p)=>x+n(p.amount),0), closed=sumE(entries.filter(e=>paidIds.has(e.id)));
-  const advance=r2(Math.max(0,paidSum-closed)), gross=r2(sumE(unpaid));
-  return {unpaid, gross, advance, unpaidSum:r2(Math.max(0,gross-advance)), over:r2(Math.max(0,advance-gross)), paidSum, today:sumE(entries.filter(e=>e.date===localToday())), week:sumE(entries.filter(e=>e.date>=weekStart())), paidIds}; }
-const isAdvance=p=>!(p.entryIds||[]).length&&n(p.amount)>0;
+// штраф (или ошибка без суммы) хранится рядом с выплатами, но это не деньги: в «Оплачено» и в Финансы не идёт
+const isPen=p=>p.penalty===true||p.penalty==="TRUE";
+const idsOf=v=>{ if(Array.isArray(v)) return v; if(typeof v==="string"&&v){ try{ const x=JSON.parse(v); return Array.isArray(x)?x:[]; }catch(e){} } return []; };
+// долг перед работником = все записи − всё, что выдали деньгами − штрафы. Аванс и штраф вычитаются из следующей выплаты
+function stats(entries,pays){
+  const real=pays.filter(p=>!isPen(p)), pens=pays.filter(isPen), paidIds=payIndex(real), unpaid=entries.filter(e=>!paidIds.has(e.id));
+  const paidSum=r2(real.reduce((x,p)=>x+n(p.amount),0)), fined=r2(pens.reduce((x,p)=>x+n(p.amount),0));
+  const gross=r2(sumE(unpaid)), owed=r2(sumE(entries)-paidSum-fined), ded=r2(Math.max(0,gross-owed));   // ded — сколько ещё вычесть: авансы + штрафы
+  const used=new Set(real.flatMap(p=>idsOf(p.penaltyIds))), penOpen=pens.filter(p=>n(p.amount)>0&&!used.has(p.id)).sort((x,y)=>(x.date||"").localeCompare(y.date||""));
+  const penSum=r2(penOpen.reduce((x,p)=>x+n(p.amount),0)), fines=r2(Math.min(ded,penSum)), advance=r2(ded-fines);
+  // сколько осталось вычесть по каждому штрафу: уже вычтенное списываем со старых штрафов
+  const penLeft={}; let gone=r2(penSum-fines); for(const p of penOpen){ const a=n(p.amount), c=Math.min(a,gone); gone=r2(gone-c); penLeft[p.id]=r2(a-c); }
+  return {unpaid, gross, ded, fines, advance, penOpen, penSum, penLeft, pens, used, unpaidSum:r2(Math.max(0,Math.min(gross,owed))), over:r2(Math.max(0,ded-gross)), paidSum,
+    today:sumE(entries.filter(e=>e.date===localToday())), week:sumE(entries.filter(e=>e.date>=weekStart())), paidIds,
+    monthPens:pens.filter(p=>(p.date||"").slice(0,7)===localToday().slice(0,7)).length}; }
+// что вычитается в этой выплате: сначала штрафы, потом аванс
+function dedNow(s){ const cover=Math.min(s.gross,s.ded), pen=Math.min(cover,s.fines); return {cover,pen,adv:r2(cover-pen)}; }
+const dedText=(s,d)=>[d.adv?`аванс ${money(d.adv)}`:"",d.pen?`штрафы ${money(d.pen)}`:""].filter(Boolean).join(" − ");
+const isAdvance=p=>!isPen(p)&&!(p.entryIds||[]).length&&n(p.amount)>0;
+const penRow=(p,s,canDel,uid)=>{ const amt=n(p.amount), left=s.used.has(p.id)?0:(s.penLeft[p.id]??amt), done=left<=0.005;
+  return `<div class="went"><div class="wt"><b>${esc(p.note||"Ошибка")}</b> <span class="ptag ${amt?(done?"paid":"fine"):"warn"}">${amt?(done?"вычтен":left<amt-0.005?`осталось вычесть ${money(left)}`:"вычтется из выплаты"):"без штрафа"}</span>
+    <div class="wn">${esc(new Date(p.date).toLocaleDateString("ru-RU"))}</div></div><span class="num ${amt?"neg":""}">${amt?"−"+money(amt):"—"}</span>
+    ${canDel?`<button class="tdel" data-finedel="${esc(uid)}|${esc(p.id)}" aria-label="Удалить" title="Удалить (если записали по ошибке)">×</button>`:""}</div>`; };
+const penBox=(s,owner,uid)=>s.pens.length?`<div class="wday"><h3><span>Ошибки и штрафы</span><span class="num">${s.fines?"к вычету "+money(s.fines):""}</span></h3>${[...s.pens].sort((x,y)=>(y.date||"").localeCompare(x.date||"")).map(p=>penRow(p,s,owner&&!s.used.has(p.id)&&(s.penLeft[p.id]??0)>=n(p.amount)-0.005,uid)).join("")}</div>`:"";
 const payRow=(p,canDel,uid)=>`<div class="went"><div class="wt"><b>${esc(new Date(p.date).toLocaleDateString("ru-RU"))}</b>${isAdvance(p)?' <span class="ptag adv">аванс</span>':""}
   <div class="wn">${isAdvance(p)?"":`${(p.entryIds||[]).length} записей`}${p.note?(isAdvance(p)?"":" · ")+esc(p.note):""}</div></div><span class="num pos">${money(n(p.amount))}</span>
   ${canDel&&isAdvance(p)?`<button class="tdel" data-advdel="${esc(uid)}|${esc(p.id)}" aria-label="Удалить аванс" title="Удалить аванс (если записали по ошибке)">×</button>`:""}</div>`;
@@ -881,8 +901,8 @@ function renderWork(){
   const st=stats(W.my,W.myPay);
   el.innerHTML=`
     <div class="wtop">
-      <div class="stat"><div class="k">К выплате</div><div class="v num neg">${money(st.unpaidSum)}</div>${st.advance?`<div class="k">заработано ${money(st.gross)} − аванс ${money(Math.min(st.advance,st.gross))}</div>`:""}</div>
-      <div class="stat"><div class="k">Оплачено всего</div><div class="v num pos">${money(st.paidSum)}</div>${st.over?`<div class="k">аванс ${money(st.over)} — вычтется из следующих записей</div>`:""}</div>
+      <div class="stat"><div class="k">К выплате</div><div class="v num neg">${money(st.unpaidSum)}</div>${dedNow(st).cover?`<div class="k">заработано ${money(st.gross)} − ${dedText(st,dedNow(st))}</div>`:""}</div>
+      <div class="stat"><div class="k">Оплачено всего</div><div class="v num pos">${money(st.paidSum)}</div>${st.over?`<div class="k">ещё ${money(st.over)} вычтется из следующих записей</div>`:""}</div>
       <div class="stat"><div class="k">Сегодня</div><div class="v num">${money(st.today)}</div></div>
       <div class="stat"><div class="k">Эта неделя</div><div class="v num">${money(st.week)}</div></div>
     </div>
@@ -903,7 +923,8 @@ function renderWork(){
       <div class="hint">Напиши, что сделал, и поставь цену в $ — или нажми задачу из прайса. Потом «Записать».</div>
     </div>
     ${W.my.length?byDays(W.my,st.paidIds,true):'<div class="box empty" style="margin-top:14px">Записей пока нет.</div>'}
-    ${W.myPay.length?`<div class="wday"><h3><span>Выплаты</span></h3>${[...W.myPay].sort((x,y)=>(y.date||"").localeCompare(x.date||"")).map(p=>payRow(p,false)).join("")}</div>`:""}`;
+    ${penBox(st,false)}
+    ${W.myPay.some(p=>!isPen(p))?`<div class="wday"><h3><span>Выплаты</span></h3>${W.myPay.filter(p=>!isPen(p)).sort((x,y)=>(y.date||"").localeCompare(x.date||"")).map(p=>payRow(p,false)).join("")}</div>`:""}`;
   keep.forEach(([id,v])=>{ const x=$(id); if(x) x.value=v; }); if(foc&&$(foc)) $(foc).focus();
 }
 // работник сам пишет, что сделал, и ставит цену; прайс — только подсказка
@@ -933,8 +954,7 @@ async function delEntry(id){ if(!(await ask("Удалить запись?"))) re
 function renderOwnerWork(el){
   const ids=Object.keys(W.workers);
   // фоновая синхронизация перерисовывает вкладку — не теряем сумму аванса, которую владелец уже начал вписывать
-  const keepAdv=[...el.querySelectorAll(".advrow")].map(r=>[r.querySelector("[data-advok]")?.dataset.advok,r.querySelector("[data-advamt]").value,r.querySelector("[data-advnote]").value]),
-    focAdv=document.activeElement?.closest?.(".advrow")?(document.activeElement.hasAttribute("data-advamt")?"[data-advamt]":"[data-advnote]"):"";
+  const keepAdv=[...el.querySelectorAll(".advrow")].map(r=>[r.dataset.key,[...r.querySelectorAll("input")].map(i=>i.value),[...r.querySelectorAll("input")].indexOf(document.activeElement)]);
   let tu=0,tp=0,ta=0; ids.forEach(id=>{ const w=W.workers[id]; const s=stats(w.entries||[],w.pays||[]); w._s=s; tu+=s.unpaidSum; tp+=s.paidSum; ta+=s.over; });
   el.innerHTML=`
     <div class="wtop">
@@ -946,28 +966,38 @@ function renderOwnerWork(el){
       return `<div class="wcard"><div class="wh"><div class="wname">${esc(Store.users.find(u=>u.id===id)?.name||"Работник")}</div>
         <button class="btn" data-wopen="${esc(id)}">${W.open[id]?"Скрыть":"Подробно"}</button>
         <button class="btn" data-wadv="${esc(id)}">Аванс</button>
-        <button class="btn primary" data-wpay="${esc(id)}" ${s.unpaid.length?"":"disabled"}>${s.unpaid.length&&!s.unpaidSum?"Зачесть аванс":"Выплатить "+money(s.unpaidSum)}</button></div>
-        ${W.adv?.[id]?`<div class="advrow"><input data-advamt inputmode="decimal" placeholder="Сколько, $" aria-label="Сумма аванса, $"><input data-advnote class="grow" placeholder="Комментарий (необязательно)" aria-label="Комментарий">
+        <button class="btn" data-wfine="${esc(id)}">Штраф</button>
+        <button class="btn primary" data-wpay="${esc(id)}" ${s.unpaid.length?"":"disabled"}>${s.unpaid.length&&!s.unpaidSum?(s.fines&&!s.advance?"Зачесть штрафы":s.advance&&!s.fines?"Зачесть аванс":"Зачесть вычеты"):"Выплатить "+money(s.unpaidSum)}</button></div>
+        ${W.fine?.[id]?`<div class="advrow finerow" data-key="fine:${esc(id)}"><input data-finenote class="grow" placeholder="За что — работник это увидит" aria-label="За что">
+          <input data-fineamt inputmode="decimal" placeholder="Штраф, $" aria-label="Сумма штрафа, $">
+          <button class="btn primary" data-fineok="${esc(id)}">Записать</button><button class="btn" data-wfine="${esc(id)}">Отмена</button>
+          <div class="hint" style="flex-basis:100%;margin:0">Штраф вычтется из следующей выплаты. Без суммы — просто запишется ошибка, без вычета.</div></div>`:""}
+        ${W.adv?.[id]?`<div class="advrow" data-key="adv:${esc(id)}"><input data-advamt inputmode="decimal" placeholder="Сколько, $" aria-label="Сумма аванса, $"><input data-advnote class="grow" placeholder="Комментарий (необязательно)" aria-label="Комментарий">
           <button class="btn primary" data-advok="${esc(id)}">Записать аванс</button><button class="btn" data-wadv="${esc(id)}">Отмена</button>
           <div class="hint" style="flex-basis:100%;margin:0">Аванс вычтется из следующей выплаты: «Выплатить» покажет уже остаток.</div></div>`:""}
-        <div class="wnums"><span>К выплате<b class="${s.unpaidSum?'neg':''}">${money(s.unpaidSum)}</b></span>${s.advance?`<span>Аванс выдан<b>${money(s.advance)}</b></span>`:""}<span>Оплачено<b>${money(s.paidSum)}</b></span><span>Сегодня<b>${money(s.today)}</b></span><span>Неделя<b>${money(s.week)}</b></span><span>Записей<b>${(w.entries||[]).length}</b></span></div>
+        <div class="wnums"><span>К выплате<b class="${s.unpaidSum?'neg':''}">${money(s.unpaidSum)}</b></span>${s.advance?`<span>Аванс выдан<b>${money(s.advance)}</b></span>`:""}${s.fines?`<span>Штрафы<b class="neg">${money(s.fines)}</b></span>`:""}<span>Оплачено<b>${money(s.paidSum)}</b></span>${s.monthPens?`<span>Ошибок за месяц<b>${s.monthPens}</b></span>`:""}<span>Сегодня<b>${money(s.today)}</b></span><span>Неделя<b>${money(s.week)}</b></span><span>Записей<b>${(w.entries||[]).length}</b></span></div>
         ${W.open[id]?`<div class="wdet">${(w.entries||[]).length?byDays(w.entries,s.paidIds,false):'<div class="muted">Записей нет.</div>'}
-          ${(w.pays||[]).length?`<div class="wday"><h3><span>Выплаты</span></h3>${[...w.pays].sort((x,y)=>(y.date||"").localeCompare(x.date||"")).map(p=>payRow(p,s.advance>=n(p.amount)-0.005,id)).join("")}</div>`:""}</div>`:""}
+          ${penBox(s,true,id)}
+          ${(w.pays||[]).some(p=>!isPen(p))?`<div class="wday"><h3><span>Выплаты</span></h3>${w.pays.filter(p=>!isPen(p)).sort((x,y)=>(y.date||"").localeCompare(x.date||"")).map(p=>payRow(p,s.advance>=n(p.amount)-0.005,id)).join("")}</div>`:""}</div>`:""}
       </div>`; }).join(""):'<div class="box empty">Работников пока нет — добавьте их в блоке «Доступы» ниже.</div>'}
     <div class="box" style="margin-top:16px"><h3 style="margin:0 0 10px">Прайс задач</h3>
       <div id="prices">${W.prices.map(p=>`<div class="prow" data-pid="${esc(p.id)}"><input value="${esc(p.name)}" data-f="name" aria-label="Название"><input value="${esc(p.price)}" data-f="price" inputmode="decimal" aria-label="Цена, $"><button class="tdel" data-pdel="${esc(p.id)}" aria-label="Удалить">×</button></div>`).join("")}</div>
       <div class="prow"><input id="pName" placeholder="Например: регистрация аккаунта"><input id="pPrice" inputmode="decimal" placeholder="Цена, $"><button class="btn" id="pAdd" style="padding:6px">+</button></div>
       <div class="hint">Цена в $. Изменение цены не меняет уже сделанные записи. Работники могут написать свою задачу и цену — такие записи помечены «своя цена».</div></div>${usersBox()}`;
-  keepAdv.forEach(([id,amt,nt])=>{ const b=id&&el.querySelector(`[data-advok="${CSS.escape(id)}"]`); if(!b) return; const r=b.closest(".advrow");
-    r.querySelector("[data-advamt]").value=amt; r.querySelector("[data-advnote]").value=nt; if(focAdv) r.querySelector(focAdv).focus(); });
+  keepAdv.forEach(([key,vals,fi])=>{ const r=key&&el.querySelector(`.advrow[data-key="${CSS.escape(key)}"]`); if(!r) return; const ins=[...r.querySelectorAll("input")];
+    vals.forEach((v,i)=>{ if(ins[i]) ins[i].value=v; }); if(fi>-1&&ins[fi]) ins[fi].focus(); });
   resolveNames();
 }
 async function payWorker(id){
   const w=W.workers[id]; const s=stats(w.entries||[],w.pays||[]); if(!s.unpaid.length) return;
-  const q=s.advance?(s.unpaidSum?`Выплатить ${money(s.unpaidSum)}? Заработано ${money(s.gross)} за ${s.unpaid.length} записей, минус аванс ${money(Math.min(s.advance,s.gross))}.`
-    :`Аванс ${money(s.advance)} покрывает все ${s.unpaid.length} записей на ${money(s.gross)}. Отметить их оплаченными?`):`Отметить выплату ${money(s.unpaidSum)} (${s.unpaid.length} записей)?`;
+  const d=dedNow(s), dt=dedText(s,d);
+  const q=d.cover?(s.unpaidSum?`Выплатить ${money(s.unpaidSum)}? Заработано ${money(s.gross)} за ${s.unpaid.length} записей − ${dt}.`
+    :`Вычеты (${dt}) покрывают все ${s.unpaid.length} записей на ${money(s.gross)}. Отметить их оплаченными?`)+(s.over?` Ещё ${money(s.over)} вычтется из следующих записей.`:"")
+    :`Отметить выплату ${money(s.unpaidSum)} (${s.unpaid.length} записей)?`;
   if(!(await ask(q,s.unpaidSum?"Выплатить":"Зачесть"))) return;
-  try{ await S.db.collection(`pay/${id}/items`).doc().set({amount:s.unpaidSum,date:new Date().toISOString(),entryIds:s.unpaid.map(e=>e.id),note:s.advance?`зачтён аванс ${money(Math.min(s.advance,s.gross))}`:""}); toast("Выплата записана"); }
+  // штрафы, которые эта выплата покрыла целиком, помечаем «вычтен»
+  const penaltyIds=[]; let gone=r2(s.penSum-(s.fines-d.pen)); for(const p of s.penOpen){ if(n(p.amount)<=gone+0.005){ penaltyIds.push(p.id); gone=r2(gone-n(p.amount)); } else break; }
+  try{ await S.db.collection(`pay/${id}/items`).doc().set({amount:s.unpaidSum,date:new Date().toISOString(),entryIds:s.unpaid.map(e=>e.id),penaltyIds,note:dt?`вычтено: ${dt}`:""}); toast("Выплата записана"); }
   catch(e){ toast("Не сохранилось."); }
 }
 function watchWorker(id){
@@ -1002,6 +1032,19 @@ $("work").addEventListener("click",async e=>{
     renderWork(); toast(`Аванс ${money(amt)} записан`);
     w.catch(()=>{ toast("Аванс не сохранился — запишите ещё раз."); W.adv[id]=true; if(S.view==="work"){ renderWork();
       const b=$("work").querySelector(`[data-advok="${CSS.escape(id)}"]`), r=b&&b.closest(".advrow"); if(r&&!r.querySelector("[data-advamt]").value){ r.querySelector("[data-advamt]").value=amt; r.querySelector("[data-advnote]").value=note; } } }); return; }
+  const fb=e.target.closest("[data-wfine]"); if(fb){ W.fine ||= {}; const id=fb.dataset.wfine; W.fine[id]=!W.fine[id]; renderWork(); if(W.fine[id]) $("work").querySelector(`.advrow[data-key="fine:${CSS.escape(id)}"] [data-finenote]`)?.focus(); return; }
+  const fo=e.target.closest("[data-fineok]"); if(fo){ const id=fo.dataset.fineok, row=fo.closest(".advrow"), note=row.querySelector("[data-finenote]").value.trim(), raw=row.querySelector("[data-fineamt]").value.trim(), amt=r2(n(raw));
+    if(!note){ toast("Напишите, за что — работник это увидит."); row.querySelector("[data-finenote]").focus(); return; }
+    if(raw&&!(amt>=0)){ toast("Сумма штрафа — число в $."); row.querySelector("[data-fineamt]").focus(); return; }
+    W.fine[id]=false;   // экран обновляется сразу, Google догоняет в фоне
+    const w=S.db.collection(`pay/${id}/items`).doc().set({amount:amt,date:new Date().toISOString(),entryIds:[],note,penalty:true});
+    renderWork(); toast(amt?`Штраф ${money(amt)} записан`:"Ошибка записана");
+    w.catch(()=>{ toast("Не сохранилось — запишите ещё раз."); W.fine[id]=true; if(S.view==="work"){ renderWork();
+      const r=$("work").querySelector(`.advrow[data-key="fine:${CSS.escape(id)}"]`); if(r&&!r.querySelector("[data-finenote]").value){ r.querySelector("[data-finenote]").value=note; r.querySelector("[data-fineamt]").value=raw; } } }); return; }
+  const fd=e.target.closest("[data-finedel]"); if(fd){ const [uid,pid]=fd.dataset.finedel.split("|"), w=W.workers[uid]||{}, pp=(w.pays||[]).find(x=>x.id===pid), st=stats(w.entries||[],w.pays||[]);
+    if(!pp||st.used.has(pid)||(n(pp.amount)>0&&(st.penLeft[pid]??0)<n(pp.amount)-0.005)){ toast("Этот штраф уже вычтен из выплаты — удалить нельзя."); return; }
+    if(!(await ask(n(pp.amount)?"Удалить этот штраф? Он больше не будет вычитаться из выплаты.":"Удалить эту запись об ошибке?","Удалить"))) return;
+    S.db.doc(`pay/${uid}/items/${pid}`).delete().catch(()=>toast("Не удалилось.")); return; }
   const ad=e.target.closest("[data-advdel]"); if(ad){ const [uid,pid]=ad.dataset.advdel.split("|"), w=W.workers[uid]||{}, pp=(w.pays||[]).find(x=>x.id===pid);
     if(!pp||stats(w.entries||[],w.pays||[]).advance<n(pp.amount)-0.005){ toast("Этот аванс уже зачтён в выплату — удалить нельзя."); return; }
     if(!(await ask("Удалить этот аванс? Он больше не будет вычитаться из выплаты.","Удалить"))) return;
@@ -1053,7 +1096,7 @@ function shiftYm(ym,k){ const [y,m]=ym.split("-").map(Number); const d=new Date(
 function ymLabel(ym,short){ const [y,m]=ym.split("-").map(Number); return short?MONTHS[m-1].slice(0,3):MONTHS[m-1]+" "+y; }
 function finRows(){
   const rows=FIN.entries.map(e=>({...e, usd:e.currency==="USD"||!e.currency?n(e.amount):toUSD(n(e.amount),e.currency)}));
-  for(const [uid,w] of Object.entries(W.workers||{})) for(const p of (w.pays||[]))
+  for(const [uid,w] of Object.entries(W.workers||{})) for(const p of (w.pays||[]).filter(p=>!isPen(p)))
     rows.push({id:"pay-"+p.id, auto:true, type:"expense", category:FIN_PAY, amount:n(p.amount), currency:"USD", usd:n(p.amount),
       date:String(p.date||"").slice(0,10), note:"", product:(typeof Store!=="undefined"&&Store.users?(Store.users.find(u=>u.id===uid)?.name||""):"")||"Работник"});
   // аккаунты: депозиты и комиссии — расход в день, когда дали; выводы — приход в день вывода; доля партнёра — расход в день «среза»
