@@ -167,10 +167,20 @@ input[type=time]{color-scheme:dark}
 .went{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 13px;margin-bottom:6px}
 .went .wt{flex:1;min-width:0}
 .went .wn{font-size:12px;color:var(--muted)}
+.went.facc{width:100%;text-align:left;color:var(--ink);font:inherit;cursor:pointer}
+.went.facc:hover,.went.facc[aria-expanded="true"]{border-color:var(--line2)}
+.faccl{margin:0 0 10px 18px;padding-left:10px;border-left:2px solid var(--line)}
+.box>.ndbtn{background:none;border:0;padding:0;font:inherit;font-size:13px;color:var(--ink);font-weight:600;text-decoration:underline;cursor:pointer}
+.box>.ndlist{margin-top:8px}
 .ptag{font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;white-space:nowrap}
 .ptag.paid{background:var(--s-active);color:var(--s-active-i)}
 .ptag.unpaid{background:var(--s-block);color:var(--s-block-i)}
 .ptag.custom{background:#2E2410;color:#FFC24D}
+.advrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.advrow input{border:1px solid var(--line2);background:var(--bg2);border-radius:10px;padding:8px 10px;color:var(--ink);font:inherit}
+.advrow input[data-advamt]{width:120px}
+.advrow .grow{flex:1 1 180px}
+.ptag.adv{background:#0F2640;color:#6FB8FF}
 .wcard{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:15px 16px;margin-bottom:12px}
 .wcard .wh{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .wcard .wname{font-size:18px;font-weight:700;flex:1}
@@ -844,8 +854,15 @@ const money=v=>"$"+fmt(v, Math.round(v)===v?0:2);
 function payIndex(pays){ const s=new Set(); pays.forEach(p=>(p.entryIds||[]).forEach(id=>s.add(id))); return s; }
 function sumE(list){ return list.reduce((x,e)=>x+n(e.price)*(n(e.qty)||1),0); }
 function weekStart(){ const d=new Date(); d.setDate(d.getDate()-((d.getDay()+6)%7)); return dstr(d); }
+// аванс = выплачено больше, чем стоят закрытые выплатами записи; он вычитается из следующей выплаты
 function stats(entries,pays){ const paidIds=payIndex(pays); const unpaid=entries.filter(e=>!paidIds.has(e.id));
-  return {unpaid, unpaidSum:sumE(unpaid), paidSum:pays.reduce((x,p)=>x+n(p.amount),0), today:sumE(entries.filter(e=>e.date===localToday())), week:sumE(entries.filter(e=>e.date>=weekStart())), paidIds}; }
+  const paidSum=pays.reduce((x,p)=>x+n(p.amount),0), closed=sumE(entries.filter(e=>paidIds.has(e.id)));
+  const advance=r2(Math.max(0,paidSum-closed)), gross=r2(sumE(unpaid));
+  return {unpaid, gross, advance, unpaidSum:r2(Math.max(0,gross-advance)), over:r2(Math.max(0,advance-gross)), paidSum, today:sumE(entries.filter(e=>e.date===localToday())), week:sumE(entries.filter(e=>e.date>=weekStart())), paidIds}; }
+const isAdvance=p=>!(p.entryIds||[]).length&&n(p.amount)>0;
+const payRow=(p,canDel,uid)=>`<div class="went"><div class="wt"><b>${esc(new Date(p.date).toLocaleDateString("ru-RU"))}</b>${isAdvance(p)?' <span class="ptag adv">аванс</span>':""}
+  <div class="wn">${isAdvance(p)?"":`${(p.entryIds||[]).length} записей`}${p.note?(isAdvance(p)?"":" · ")+esc(p.note):""}</div></div><span class="num pos">${money(n(p.amount))}</span>
+  ${canDel&&isAdvance(p)?`<button class="tdel" data-advdel="${esc(uid)}|${esc(p.id)}" aria-label="Удалить аванс" title="Удалить аванс (если записали по ошибке)">×</button>`:""}</div>`;
 function entryRow(e,paid,canDel){ const own=W.owner&&(e.custom===true||e.custom==="TRUE");
   return `<div class="went"><div class="wt"><b>${esc(e.title)}</b>${n(e.qty)>1?` × ${n(e.qty)}`:""}${own?` <span class="ptag custom" title="Название или цена не из прайса — проверьте">своя цена${(()=>{ const p=W.prices.find(x=>x.id===e.priceId); return p&&n(p.price)!==n(e.price)?" · в прайсе "+money(n(p.price)):""; })()}</span>`:""}
   <div class="wn">${[e.accountLabel,e.note].filter(Boolean).map(esc).join(" · ")}</div></div>
@@ -864,8 +881,8 @@ function renderWork(){
   const st=stats(W.my,W.myPay);
   el.innerHTML=`
     <div class="wtop">
-      <div class="stat"><div class="k">К выплате</div><div class="v num neg">${money(st.unpaidSum)}</div></div>
-      <div class="stat"><div class="k">Оплачено всего</div><div class="v num pos">${money(st.paidSum)}</div></div>
+      <div class="stat"><div class="k">К выплате</div><div class="v num neg">${money(st.unpaidSum)}</div>${st.advance?`<div class="k">заработано ${money(st.gross)} − аванс ${money(Math.min(st.advance,st.gross))}</div>`:""}</div>
+      <div class="stat"><div class="k">Оплачено всего</div><div class="v num pos">${money(st.paidSum)}</div>${st.over?`<div class="k">аванс ${money(st.over)} — вычтется из следующих записей</div>`:""}</div>
       <div class="stat"><div class="k">Сегодня</div><div class="v num">${money(st.today)}</div></div>
       <div class="stat"><div class="k">Эта неделя</div><div class="v num">${money(st.week)}</div></div>
     </div>
@@ -886,7 +903,7 @@ function renderWork(){
       <div class="hint">Напиши, что сделал, и поставь цену в $ — или нажми задачу из прайса. Потом «Записать».</div>
     </div>
     ${W.my.length?byDays(W.my,st.paidIds,true):'<div class="box empty" style="margin-top:14px">Записей пока нет.</div>'}
-    ${W.myPay.length?`<div class="wday"><h3><span>Выплаты</span></h3>${[...W.myPay].sort((x,y)=>(y.date||"").localeCompare(x.date||"")).map(p=>`<div class="went"><div class="wt"><b>${esc(new Date(p.date).toLocaleDateString("ru-RU"))}</b><div class="wn">${esc(p.note||"")}</div></div><span class="num pos">${money(n(p.amount))}</span></div>`).join("")}</div>`:""}`;
+    ${W.myPay.length?`<div class="wday"><h3><span>Выплаты</span></h3>${[...W.myPay].sort((x,y)=>(y.date||"").localeCompare(x.date||"")).map(p=>payRow(p,false)).join("")}</div>`:""}`;
   keep.forEach(([id,v])=>{ const x=$(id); if(x) x.value=v; }); if(foc&&$(foc)) $(foc).focus();
 }
 // работник сам пишет, что сделал, и ставит цену; прайс — только подсказка
@@ -897,13 +914,14 @@ async function addEntry(){
   const accTxt=$("wAcc").value.trim(); const acc=accByLabel(accTxt); if(accTxt&&!acc){ toast("Аккаунт не найден — выберите из списка."); return; }
   const qty=Math.max(1,Math.round(n($("wQty").value)||1));
   const p=W.prices.find(x=>x.name===title);   // совпало с прайсом — привяжем, владелец увидит, если цена другая
-  const btn=$("wAdd"); btn.disabled=true;
-  try{
-    await S.db.collection(`work/${S.uid}/entries`).doc().set({date:$("wDate").value||localToday(),priceId:p?p.id:"",title,price:r2(price),qty,
-      note:$("wNote").value.trim(),accountId:acc?.id||"",accountLabel:acc?(acc.label||""):"",createdAt:new Date().toISOString()});
-    ["wTitle","wPrice","wNote"].forEach(id=>$(id).value=""); $("wQty").value="1"; toast(`Записано: ${title}`);
-  }catch(e){ toast(e?.message||"Не сохранилось, попробуйте ещё раз."); }
-  finally{ if($("wAdd")) $("wAdd").disabled=false; }
+  const vals=Object.fromEntries(["wTitle","wPrice","wQty","wNote","wAcc"].map(id=>[id,$(id).value]));
+  ["wTitle","wPrice","wNote"].forEach(id=>$(id).value=""); $("wQty").value="1";   // поля чистим сразу — запись уже на экране, Google догоняет в фоне
+  const w=S.db.collection(`work/${S.uid}/entries`).doc().set({date:$("wDate").value||localToday(),priceId:p?p.id:"",title,price:r2(price),qty,
+      note:vals.wNote.trim(),accountId:acc?.id||"",accountLabel:acc?(acc.label||""):"",createdAt:new Date().toISOString()});
+  toast(`Записано: ${title}`); $("wTitle").focus();
+  try{ await w; }
+  catch(e){ toast(e?.message||"Не сохранилось — вернул в поля, нажмите «Записать» ещё раз.");
+    if(S.view==="work"&&$("wTitle")&&!$("wTitle").value) Object.entries(vals).forEach(([id,v])=>{ if($(id)) $(id).value=v; }); }
 }
 // подставляем цену: из прайса или ту, что ставил в прошлый раз за такую же задачу
 function fillWorkPrice(){ const t=$("wTitle").value.trim(), pr=$("wPrice"); if(!t||pr.value.trim()) return;
@@ -914,49 +932,60 @@ async function delEntry(id){ if(!(await ask("Удалить запись?"))) re
 
 function renderOwnerWork(el){
   const ids=Object.keys(W.workers);
-  let tu=0,tp=0; ids.forEach(id=>{ const w=W.workers[id]; const s=stats(w.entries||[],w.pays||[]); w._s=s; tu+=s.unpaidSum; tp+=s.paidSum; });
+  // фоновая синхронизация перерисовывает вкладку — не теряем сумму аванса, которую владелец уже начал вписывать
+  const keepAdv=[...el.querySelectorAll(".advrow")].map(r=>[r.querySelector("[data-advok]")?.dataset.advok,r.querySelector("[data-advamt]").value,r.querySelector("[data-advnote]").value]),
+    focAdv=document.activeElement?.closest?.(".advrow")?(document.activeElement.hasAttribute("data-advamt")?"[data-advamt]":"[data-advnote]"):"";
+  let tu=0,tp=0,ta=0; ids.forEach(id=>{ const w=W.workers[id]; const s=stats(w.entries||[],w.pays||[]); w._s=s; tu+=s.unpaidSum; tp+=s.paidSum; ta+=s.over; });
   el.innerHTML=`
     <div class="wtop">
       <div class="stat"><div class="k">Висит к выплате</div><div class="v num neg">${money(tu)}</div></div>
       <div class="stat"><div class="k">Выплачено всего</div><div class="v num pos">${money(tp)}</div></div>
-      <div class="stat"><div class="k">Работников</div><div class="v num">${ids.length}</div></div>
+      <div class="stat"><div class="k">Работников</div><div class="v num">${ids.length}</div>${ta?`<div class="k">авансов сверх заработанного: ${money(ta)}</div>`:""}</div>
     </div>
     ${ids.length?ids.map(id=>{ const w=W.workers[id], s=w._s;
       return `<div class="wcard"><div class="wh"><div class="wname">${esc(Store.users.find(u=>u.id===id)?.name||"Работник")}</div>
         <button class="btn" data-wopen="${esc(id)}">${W.open[id]?"Скрыть":"Подробно"}</button>
-        <button class="btn primary" data-wpay="${esc(id)}" ${s.unpaidSum>0?"":"disabled"}>Выплатить ${money(s.unpaidSum)}</button></div>
-        <div class="wnums"><span>К выплате<b class="${s.unpaidSum?'neg':''}">${money(s.unpaidSum)}</b></span><span>Оплачено<b>${money(s.paidSum)}</b></span><span>Сегодня<b>${money(s.today)}</b></span><span>Неделя<b>${money(s.week)}</b></span><span>Записей<b>${(w.entries||[]).length}</b></span></div>
+        <button class="btn" data-wadv="${esc(id)}">Аванс</button>
+        <button class="btn primary" data-wpay="${esc(id)}" ${s.unpaid.length?"":"disabled"}>${s.unpaid.length&&!s.unpaidSum?"Зачесть аванс":"Выплатить "+money(s.unpaidSum)}</button></div>
+        ${W.adv?.[id]?`<div class="advrow"><input data-advamt inputmode="decimal" placeholder="Сколько, $" aria-label="Сумма аванса, $"><input data-advnote class="grow" placeholder="Комментарий (необязательно)" aria-label="Комментарий">
+          <button class="btn primary" data-advok="${esc(id)}">Записать аванс</button><button class="btn" data-wadv="${esc(id)}">Отмена</button>
+          <div class="hint" style="flex-basis:100%;margin:0">Аванс вычтется из следующей выплаты: «Выплатить» покажет уже остаток.</div></div>`:""}
+        <div class="wnums"><span>К выплате<b class="${s.unpaidSum?'neg':''}">${money(s.unpaidSum)}</b></span>${s.advance?`<span>Аванс выдан<b>${money(s.advance)}</b></span>`:""}<span>Оплачено<b>${money(s.paidSum)}</b></span><span>Сегодня<b>${money(s.today)}</b></span><span>Неделя<b>${money(s.week)}</b></span><span>Записей<b>${(w.entries||[]).length}</b></span></div>
         ${W.open[id]?`<div class="wdet">${(w.entries||[]).length?byDays(w.entries,s.paidIds,false):'<div class="muted">Записей нет.</div>'}
-          ${(w.pays||[]).length?`<div class="wday"><h3><span>Выплаты</span></h3>${[...w.pays].sort((x,y)=>(y.date||"").localeCompare(x.date||"")).map(p=>`<div class="went"><div class="wt"><b>${esc(new Date(p.date).toLocaleDateString("ru-RU"))}</b><div class="wn">${(p.entryIds||[]).length} записей${p.note?" · "+esc(p.note):""}</div></div><span class="num pos">${money(n(p.amount))}</span></div>`).join("")}</div>`:""}</div>`:""}
+          ${(w.pays||[]).length?`<div class="wday"><h3><span>Выплаты</span></h3>${[...w.pays].sort((x,y)=>(y.date||"").localeCompare(x.date||"")).map(p=>payRow(p,s.advance>=n(p.amount)-0.005,id)).join("")}</div>`:""}</div>`:""}
       </div>`; }).join(""):'<div class="box empty">Работников пока нет — добавьте их в блоке «Доступы» ниже.</div>'}
     <div class="box" style="margin-top:16px"><h3 style="margin:0 0 10px">Прайс задач</h3>
       <div id="prices">${W.prices.map(p=>`<div class="prow" data-pid="${esc(p.id)}"><input value="${esc(p.name)}" data-f="name" aria-label="Название"><input value="${esc(p.price)}" data-f="price" inputmode="decimal" aria-label="Цена, $"><button class="tdel" data-pdel="${esc(p.id)}" aria-label="Удалить">×</button></div>`).join("")}</div>
       <div class="prow"><input id="pName" placeholder="Например: регистрация аккаунта"><input id="pPrice" inputmode="decimal" placeholder="Цена, $"><button class="btn" id="pAdd" style="padding:6px">+</button></div>
       <div class="hint">Цена в $. Изменение цены не меняет уже сделанные записи. Работники могут написать свою задачу и цену — такие записи помечены «своя цена».</div></div>${usersBox()}`;
+  keepAdv.forEach(([id,amt,nt])=>{ const b=id&&el.querySelector(`[data-advok="${CSS.escape(id)}"]`); if(!b) return; const r=b.closest(".advrow");
+    r.querySelector("[data-advamt]").value=amt; r.querySelector("[data-advnote]").value=nt; if(focAdv) r.querySelector(focAdv).focus(); });
   resolveNames();
 }
 async function payWorker(id){
   const w=W.workers[id]; const s=stats(w.entries||[],w.pays||[]); if(!s.unpaid.length) return;
-  if(!(await ask(`Отметить выплату ${money(s.unpaidSum)} (${s.unpaid.length} записей)?`,"Выплатить"))) return;
-  try{ await S.db.collection(`pay/${id}/items`).doc().set({amount:s.unpaidSum,date:new Date().toISOString(),entryIds:s.unpaid.map(e=>e.id),note:""}); toast("Выплата записана"); }
+  const q=s.advance?(s.unpaidSum?`Выплатить ${money(s.unpaidSum)}? Заработано ${money(s.gross)} за ${s.unpaid.length} записей, минус аванс ${money(Math.min(s.advance,s.gross))}.`
+    :`Аванс ${money(s.advance)} покрывает все ${s.unpaid.length} записей на ${money(s.gross)}. Отметить их оплаченными?`):`Отметить выплату ${money(s.unpaidSum)} (${s.unpaid.length} записей)?`;
+  if(!(await ask(q,s.unpaidSum?"Выплатить":"Зачесть"))) return;
+  try{ await S.db.collection(`pay/${id}/items`).doc().set({amount:s.unpaidSum,date:new Date().toISOString(),entryIds:s.unpaid.map(e=>e.id),note:s.advance?`зачтён аванс ${money(Math.min(s.advance,s.gross))}`:""}); toast("Выплата записана"); }
   catch(e){ toast("Не сохранилось."); }
 }
 function watchWorker(id){
   if(W.unsub[id]) return; W.workers[id] ||= {entries:[],pays:[]};
-  const a=S.db.collection(`work/${id}/entries`).onSnapshot(s=>{ W.workers[id].entries=s.docs.map(d=>({id:d.id,...d.data()})); if(S.view==="work") renderWork(); if(S.view==="fin") renderFin(); },()=>{});
-  const b=S.db.collection(`pay/${id}/items`).onSnapshot(s=>{ W.workers[id].pays=s.docs.map(d=>({id:d.id,...d.data()})); if(S.view==="work") renderWork(); if(S.view==="fin") renderFin(); },()=>{});
+  const a=S.db.collection(`work/${id}/entries`).onSnapshot(s=>{ W.workers[id].entries=s.docs.map(d=>({id:d.id,...d.data()})); if(S.view==="work") later(renderWork); if(S.view==="fin") later(renderFin); },()=>{});
+  const b=S.db.collection(`pay/${id}/items`).onSnapshot(s=>{ W.workers[id].pays=s.docs.map(d=>({id:d.id,...d.data()})); if(S.view==="work") later(renderWork); if(S.view==="fin") later(renderFin); },()=>{});
   W.unsub[id]=[a,b];
 }
 async function initWork(){
   try{ W.owner=!!(await S.user?.isOwner()); }catch(e){}
   $("workTab").textContent=W.owner?"Работники":"Моя работа";
   $("finTab").hidden=false; $("finTab").textContent=W.owner?"Финансы":"Расходы"; initFin();
-  S.db.collection("pricelist").onSnapshot(s=>{ W.prices=s.docs.map(d=>({id:d.id,...d.data()})).sort((x,y)=>(x.createdAt||"").localeCompare(y.createdAt||"")); if(S.view==="work") renderWork(); },()=>{});
+  S.db.collection("pricelist").onSnapshot(s=>{ W.prices=s.docs.map(d=>({id:d.id,...d.data()})).sort((x,y)=>(x.createdAt||"").localeCompare(y.createdAt||"")); if(S.view==="work") later(renderWork); },()=>{});
   if(W.owner){
-    S.db.collection("work").onSnapshot(s=>{ s.docs.forEach(d=>watchWorker(d.id)); if(S.view==="work") renderWork(); },()=>{});
+    S.db.collection("work").onSnapshot(s=>{ s.docs.forEach(d=>watchWorker(d.id)); if(S.view==="work") later(renderWork); },()=>{});
   } else if(S.uid){
-    S.db.collection(`work/${S.uid}/entries`).onSnapshot(s=>{ W.my=s.docs.map(d=>({id:d.id,...d.data()})); if(S.view==="work") renderWork(); },()=>{});
-    S.db.collection(`pay/${S.uid}/items`).onSnapshot(s=>{ W.myPay=s.docs.map(d=>({id:d.id,...d.data()})); if(S.view==="work") renderWork(); },()=>{});
+    S.db.collection(`work/${S.uid}/entries`).onSnapshot(s=>{ W.my=s.docs.map(d=>({id:d.id,...d.data()})); if(S.view==="work") later(renderWork); },()=>{});
+    S.db.collection(`pay/${S.uid}/items`).onSnapshot(s=>{ W.myPay=s.docs.map(d=>({id:d.id,...d.data()})); if(S.view==="work") later(renderWork); },()=>{});
   }
 }
 $("work").addEventListener("click",async e=>{
@@ -965,6 +994,18 @@ $("work").addEventListener("click",async e=>{
   const d=e.target.closest("[data-wdel]"); if(d) return delEntry(d.dataset.wdel);
   const o=e.target.closest("[data-wopen]"); if(o){ W.open[o.dataset.wopen]=!W.open[o.dataset.wopen]; return renderWork(); }
   const y=e.target.closest("[data-wpay]"); if(y) return payWorker(y.dataset.wpay);
+  const av=e.target.closest("[data-wadv]"); if(av){ W.adv ||= {}; W.adv[av.dataset.wadv]=!W.adv[av.dataset.wadv]; renderWork(); if(W.adv[av.dataset.wadv]) $("work").querySelector("[data-advamt]")?.focus(); return; }
+  const ak=e.target.closest("[data-advok]"); if(ak){ const id=ak.dataset.advok, row=ak.closest(".advrow"), amt=r2(n(row.querySelector("[data-advamt]").value));
+    if(!(amt>0)){ toast("Укажите сумму аванса."); row.querySelector("[data-advamt]").focus(); return; }
+    const note=row.querySelector("[data-advnote]").value.trim(); W.adv[id]=false;   // экран обновляется сразу, Google догоняет в фоне
+    const w=S.db.collection(`pay/${id}/items`).doc().set({amount:amt,date:new Date().toISOString(),entryIds:[],note,advance:true});
+    renderWork(); toast(`Аванс ${money(amt)} записан`);
+    w.catch(()=>{ toast("Аванс не сохранился — запишите ещё раз."); W.adv[id]=true; if(S.view==="work"){ renderWork();
+      const b=$("work").querySelector(`[data-advok="${CSS.escape(id)}"]`), r=b&&b.closest(".advrow"); if(r&&!r.querySelector("[data-advamt]").value){ r.querySelector("[data-advamt]").value=amt; r.querySelector("[data-advnote]").value=note; } } }); return; }
+  const ad=e.target.closest("[data-advdel]"); if(ad){ const [uid,pid]=ad.dataset.advdel.split("|"), w=W.workers[uid]||{}, pp=(w.pays||[]).find(x=>x.id===pid);
+    if(!pp||stats(w.entries||[],w.pays||[]).advance<n(pp.amount)-0.005){ toast("Этот аванс уже зачтён в выплату — удалить нельзя."); return; }
+    if(!(await ask("Удалить этот аванс? Он больше не будет вычитаться из выплаты.","Удалить"))) return;
+    S.db.doc(`pay/${uid}/items/${pid}`).delete().catch(()=>toast("Не удалилось.")); return; }
   const x=e.target.closest("[data-pdel]"); if(x){ if(await ask("Убрать задачу из прайса?")) S.db.doc(`pricelist/${x.dataset.pdel}`).delete().catch(()=>toast("Не удалилось.")); return; }
   if(e.target.id==="pAdd"){ const nm=$("pName").value.trim(), pr=n($("pPrice").value); if(!nm||!(pr>0)){ toast("Укажите название и цену."); return; }
     try{ await S.db.collection("pricelist").doc().set({name:nm,price:pr,createdAt:new Date().toISOString()}); }catch(_){ toast("Не сохранилось."); } }
@@ -977,7 +1018,34 @@ $("work").addEventListener("change",e=>{ const r=e.target.closest("[data-pid]");
 /* ---------- finance (owner only) ---------- */
 const FIN={entries:[], cats:null, month:null, unsub:[]};
 const FIN_DEF={income:["OTS","BETTING"], expense:["Прокси","Документы","Софт","Прочее"]};
-const FIN_PAY="Выплаты работникам", FIN_CARDS="Карточки";
+const FIN_PAY="Выплаты работникам";
+// ===== деньги по аккаунтам «по факту»: депозит — расход в день, когда дали; вывод — приход в день, когда вывели; доля партнёра — отдельно =====
+const FIN_WD="Выводы с аккаунтов", FIN_DEP="Депозиты", FIN_EXP="Комиссии по аккаунтам", FIN_FEE="Доля партнёров";
+const FIN_AUTO=[FIN_PAY,FIN_WD,FIN_DEP,FIN_EXP,FIN_FEE], FIN_ACC_CAT={dep:FIN_DEP,wd:FIN_WD,exp:FIN_EXP};
+const CASH_F={dep:"deposit",wd:"withdrawn",exp:"expenses"};
+// cashLog аккаунта: [{d:"2026-12-01", k:"dep"|"wd"|"exp", v:сумма в валюте акка (минус — исправили), rate:курс дня, единиц за $1}]
+function cashLogOf(a){ let l=a&&a.cashLog; if(typeof l==="string"&&l){ try{ l=JSON.parse(l); }catch(e){ l=null; } } return Array.isArray(l)?l:null; }
+const curOf=a=>(a.currency||"").toUpperCase();
+function frozenRate(cur){ if(cur==="USD") return 1; const f=n(S.freeze?.rates?.[cur]); return f>0?f:rateOf(cur); }
+// аккаунт без истории денег (заведён до обновления): депозит — на дату запуска, выводы — на дни, когда записывалась прибыль
+function cashBase(a,log){
+  log=log||calc(a).log||[]; const cur=curOf(a), fr=frozenRate(cur), out=[], dOf=e=>e.d||legacyDate(a);
+  const dd=a.startDate||a.endDate||log.map(dOf).filter(Boolean).sort()[0]||"";
+  if(n(a.deposit)) out.push({d:dd,k:"dep",v:n(a.deposit),rate:fr});
+  if(n(a.expenses)) out.push({d:dd,k:"exp",v:n(a.expenses),rate:fr});
+  const W=n(a.withdrawn); if(!W) return out;
+  if(netOf(a)>=0&&log.length){ const D=n(a.deposit)+n(a.expenses);   // первый «срез» возвращает депозит и приносит прибыль, следующие — только прибыль
+    log.forEach((e,i)=>out.push({d:dOf(e),k:"wd",v:r2((i?0:D)+n(e.net)),rate:n(e.rate)>0?n(e.rate):fr})); }
+  else out.push({d:a.endDate||dd,k:"wd",v:W,rate:fr});
+  return out; }
+// разница между суммами в аккаунте и записанной историей — одной записью на день изменения;
+// уменьшили сумму (исправили) — откатываем по тому же среднему курсу, чтобы в $ ушло ровно столько, сколько пришло
+function cashFix(a,base,d){ const cur=curOf(a), out=[];
+  for(const [k,f] of Object.entries(CASH_F)){ const es=base.filter(e=>e.k===k), S0=es.reduce((s,e)=>s+n(e.v),0), dv=r2(n(a[f])-S0); if(Math.abs(dv)<0.01) continue;
+    let rate=rateOf(cur); if(dv<0){ const U=es.reduce((s,e)=>s+(n(e.rate)>0?n(e.v)/n(e.rate):0),0); if(S0>0&&U>0) rate=S0/U; }
+    out.push({d,k,v:dv,rate:cur==="USD"?1:Math.round(rate*10000)/10000}); }
+  return out; }
+function cashRows(a,log){ const base=cashLogOf(a)||cashBase(a,log); return base.concat(cashFix(a,base,(a.updatedAt||"").slice(0,10)||localToday())); }
 const MONTHS=["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
 function finCats(){ return FIN.cats||FIN_DEF; }
 function ymOf(d){ return String(d||"").slice(0,7); }
@@ -988,13 +1056,17 @@ function finRows(){
   for(const [uid,w] of Object.entries(W.workers||{})) for(const p of (w.pays||[]))
     rows.push({id:"pay-"+p.id, auto:true, type:"expense", category:FIN_PAY, amount:n(p.amount), currency:"USD", usd:n(p.amount),
       date:String(p.date||"").slice(0,10), note:"", product:(typeof Store!=="undefined"&&Store.users?(Store.users.find(u=>u.id===uid)?.name||""):"")||"Работник"});
-  // прибыль с карточек — по дням, когда вписывали «Выведено», уже без доли партнёра
+  // аккаунты: депозиты и комиссии — расход в день, когда дали; выводы — приход в день вывода; доля партнёра — расход в день «среза»
   FIN.noDate=[];
-  for(const a of S.accounts){ const log=calc(a).log||[]; let nd=false;
-    log.forEach((e,i)=>{ const usd=r2(n(e.g)-n(e.fee)), d=e.d||legacyDate(a); if(Math.abs(usd)<0.005) return; if(!d){ nd=true; return; }
-      rows.push({id:"acc-"+a.id+"-"+i, auto:true, type:"income", category:FIN_CARDS, amount:usd, currency:"USD", usd, date:d,
-        product:a.label||"Аккаунт", note:[a.bookmaker,a.country].filter(Boolean).join(" · ")}); });
-    if(nd) FIN.noDate.push([a,r2(log.filter(e=>!(e.d||legacyDate(a))).reduce((s,e)=>s+n(e.g)-n(e.fee),0))]); }
+  for(const a of S.accounts){ const log=calc(a).log||[], cur=curOf(a)||"USD", product=a.label||"Аккаунт", note=[a.bookmaker,a.country].filter(Boolean).join(" · ");
+    let nd=false, und=0;
+    const add=(id,type,category,amount,currency,usd,date)=>{ if(Math.abs(amount)<0.005) return;
+      if(!date){ nd=true; if(usd!==null) und+=type==="income"?usd:-usd; return; }
+      rows.push({id,auto:true,acc:a.id,type,category,amount,currency,usd,date,product,note}); };
+    cashRows(a,log).forEach((e,i)=>{ const v=n(e.v), usd=cur==="USD"?v:(n(e.rate)>0?r2(v/n(e.rate)):null);
+      add(`cash-${a.id}-${i}`,e.k==="wd"?"income":"expense",FIN_ACC_CAT[e.k]||FIN_DEP,v,cur,usd,e.d); });
+    log.forEach((e,i)=>add(`fee-${a.id}-${i}`,"expense",FIN_FEE,r2(n(e.fee)),"USD",r2(n(e.fee)),e.d||legacyDate(a)));
+    if(nd) FIN.noDate.push([a,r2(und)]); }
   return rows;
 }
 function finTotals(rows,ym){ const r=rows.filter(x=>ymOf(x.date)===ym); const t={income:0,expense:0,miss:0,byCat:{income:{},expense:{}}};
@@ -1006,7 +1078,7 @@ function renderFin(){
   const rows=finRows(), ym=FIN.month, t=finTotals(rows,ym), prev=finTotals(rows,shiftYm(ym,-1)), net=t.income-t.expense, pnet=prev.income-prev.expense;
   const delta=(a,b)=>{ if(!b) return ""; const d=a-b; return `<span class="${d<0?'neg':'pos'}">${d<0?"−":"+"}$${fmt(Math.abs(d))}</span> к прошлому`; };
   const catBox=(type,title)=>{ const m=t.byCat[type]; const tot=t[type]; const ks=Object.keys(m).sort((a,b)=>m[b]-m[a]);
-    return `<div class="box"><h3>${title} · $${fmt(tot)}</h3>${ks.length?ks.map(k=>`<div class="fcat"><div class="fl"><span>${esc(k)}${k===FIN_PAY||k===FIN_CARDS?' <span class="muted" style="font-size:11px">авто</span>':""}</span><span class="num">$${fmt(m[k])} <span class="muted">${tot?Math.round(m[k]/tot*100):0}%</span></span></div><div class="hbar"><span style="width:${tot?m[k]/tot*100:0}%;background:${type==='income'?'var(--fin-in)':'var(--fin-out)'}"></span></div></div>`).join(""):'<div class="muted">Записей нет.</div>'}</div>`; };
+    return `<div class="box"><h3>${title} · $${fmt(tot)}</h3>${ks.length?ks.map(k=>`<div class="fcat"><div class="fl"><span>${esc(k)}${FIN_AUTO.includes(k)?' <span class="muted" style="font-size:11px">авто</span>':""}</span><span class="num">$${fmt(m[k])} <span class="muted">${tot?Math.round(m[k]/tot*100):0}%</span></span></div><div class="hbar"><span style="width:${tot?m[k]/tot*100:0}%;background:${type==='income'?'var(--fin-in)':'var(--fin-out)'}"></span></div></div>`).join(""):'<div class="muted">Записей нет.</div>'}</div>`; };
   // 6-month chart
   const months=[...Array(6)].map((_,i)=>shiftYm(ym,i-5)); const tots=months.map(m=>finTotals(rows,m));
   const max=Math.max(1,...tots.map(x=>Math.max(x.income,x.expense)));
@@ -1016,6 +1088,30 @@ function renderFin(){
       <div class="fnet num ${nn<0?'neg':''}">${x.income||x.expense?(nn<0?"−":"")+"$"+fmt(Math.abs(nn)):"—"}</div><div class="fm">${ymLabel(m,true)}</div></button>`; }).join("")}</div>
     <div class="legend"><span><b style="background:var(--fin-in)"></b>Приход</span><span><b style="background:var(--fin-out)"></b>Расходы</span><span>под столбцами — чистыми</span></div>`;
   const list=[...t.rows].sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(b.createdAt||"").localeCompare(a.createdAt||""));
+  // депозиты: сколько сейчас крутится в незакрытых аккаунтах и сколько слито в закрытых (блок, украли, закрыт, отыграно в минус)
+  const depBox=(()=>{ let play=0,np=0,lost=0,miss=0; const L=[], bySt={};
+    for(const a of S.accounts){ const left=n(a.deposit)+n(a.expenses)-n(a.withdrawn); if(left<=0.005) continue;
+      const usd=toUSD(left,curOf(a)||"USD"); if(usd===null){ miss++; continue; }
+      if(FINAL.includes(a.status)){ lost+=usd; L.push([a,usd]); bySt[a.status]=(bySt[a.status]||0)+1; } else { play+=usd; np++; } }
+    if(!np&&!L.length) return "";
+    const st=Object.entries(bySt).sort((x,y)=>y[1]-x[1]).map(([k,c])=>`${STATUSES[k]?.t||k} ${c}`).join(" · ");
+    return `<div class="box" style="margin-bottom:12px"><h3>Депозиты</h3><div class="wtop" style="margin:0">
+      <div class="stat"><div class="k">Сейчас в работе</div><div class="v num">$${fmt(play)}</div><div class="k">${np} акк. — депозит ещё не вернулся</div></div>
+      <div class="stat"><div class="k">Слито за всё время</div><div class="v num ${lost?"neg":""}">$${fmt(lost)}</div><div class="k">${L.length} акк.${st?": "+esc(st):""}</div></div></div>
+      ${L.length?`<button class="ndbtn" data-lost style="margin-top:10px">${FIN.showLost?"Скрыть":"Показать, какие слиты"}</button>
+        ${FIN.showLost?`<div class="ndlist">${L.sort((x,y)=>y[1]-x[1]).map(([a,usd])=>`<button class="ndrow" data-oacc="${esc(a.id)}"><b>${esc(a.label||"Без номера")}</b>
+          <span>${esc([a.bookmaker,a.country,STATUSES[a.status]?.t].filter(Boolean).join(" · "))}</span><span class="num neg">−$${fmt(usd)}</span></button>`).join("")}</div>`:""}`:""}
+      ${miss?`<div class="hint">${miss} акк. в валюте без курса не вошли.</div>`:""}
+      <div class="hint">Депозит идёт в расходы в день, когда его дали, вывод — в приход в день, когда вывели. Месяц с новыми запусками может быть в минусе — деньги лежат в депозитах. «Слито» — сколько не вернулось по закрытым аккаунтам.</div></div>`; })();
+  const fRow=x=>`<div class="went"><span class="ftag ${x.type}">${x.type==="income"?"Приход":"Расход"}</span><div class="wt"><b>${esc(x.product||x.category)}</b>${x.product?` <span class="muted" style="font-size:12px">${esc(x.category)}</span>`:""}<div class="wn">${new Date((x.date||localToday())+"T12:00:00").toLocaleDateString("ru-RU")}${x.note?" · "+esc(x.note):""}${x.auto?(x.acc?" · из аккаунта":" · из выплат"):""}${(()=>{ const nm=x.createdBy&&x.createdBy!==S.uid?Store.users.find(u=>u.id===x.createdBy)?.name:""; return nm?" · "+esc(nm):""; })()}</div></div>
+        <span class="num ${x.type==='income'&&n(x.amount)>=0?'pos':''}">${(x.type==="income")===(n(x.amount)>=0)?"+":"−"}${fmt(Math.abs(n(x.amount)),n(x.amount)%1?2:0)} ${esc(x.currency||"USD")}</span>
+        ${x.auto?'<span style="width:22px"></span>':`<button class="tdel" data-fdel="${esc(x.id)}" aria-label="Удалить запись" title="Удалить">×</button>`}</div>`;
+  // записей из аккаунтов много — в списке они свёрнуты по видам, раскрываются по нажатию
+  const accGroups=(()=>{ const g={}; list.filter(x=>x.acc).forEach(x=>{ const o=g[x.category] ||= {type:x.type,cat:x.category,n:0,s:0,rows:[]}; o.n++; if(x.usd!==null) o.s+=x.usd; o.rows.push(x); });
+    return Object.values(g).sort((a,b)=>(a.type===b.type?0:a.type==="income"?-1:1)||b.s-a.s).map(o=>{ const open=FIN.openAcc===o.cat;
+      return `<button class="went facc" data-facc="${esc(o.cat)}" aria-expanded="${open}"><span class="ftag ${o.type}">${o.type==="income"?"Приход":"Расход"}</span><div class="wt"><b>${esc(o.cat)}</b> <span class="muted" style="font-size:12px">авто из аккаунтов</span>
+        <div class="wn">${o.n} записей · ${open?"скрыть":"показать"}</div></div><span class="num ${o.type==="income"?"pos":""}">${o.type==="income"?"+":"−"}$${fmt(Math.abs(o.s))}</span><span style="width:22px"></span></button>
+        ${open?`<div class="faccl">${o.rows.map(fRow).join("")}</div>`:""}`; }).join(""); })();
   // по дням: сколько пришло и ушло в каждый день и откуда (нажатие раскрывает подробности)
   const dayBox=(()=>{ const days={}, usd=v=>(v<0?"−":"")+"$"+fmt(Math.abs(v));
     t.rows.filter(x=>x.usd!==null&&x.date).forEach(x=>{ const d=days[x.date] ||= {in:0,out:0,src:{}};
@@ -1046,26 +1142,25 @@ function renderFin(){
       <div class="stat"><div class="k">Маржа</div><div class="v num">${t.income?Math.round(net/t.income*100)+"%":"—"}</div><div class="k">доля прихода, что осталась</div></div>
     </div>
     ${t.miss?`<div class="notice">${t.miss} записей в валюте без курса — не вошли в суммы.</div>`:""}
-    ${FIN.noDate.length?`<div class="notice nodate">${FIN.noDate.length} акк. с прибылью без даты запуска или окончания — их прибыль не вошла в приход.
+    ${FIN.noDate.length?`<div class="notice nodate">${FIN.noDate.length} акк. без даты запуска или окончания — их депозиты и выводы не вошли в Финансы.
       <button class="ndbtn" data-nodate>${FIN.showNoDate?"Скрыть":"Показать, какие"}</button>
       ${FIN.showNoDate?`<div class="ndlist">${[...FIN.noDate].sort((x,y)=>y[1]-x[1]).map(([a,usd])=>`<button class="ndrow" data-oacc="${esc(a.id)}"><b>${esc(a.label||"Без номера")}</b>
         <span>${esc([a.bookmaker,a.country].filter(Boolean).join(" · "))}</span><span class="num">$${fmt(usd)}</span></button>`).join("")}
         <div class="ndhint">Нажмите на аккаунт, поставьте дату «Запуск» и сохраните — он уйдёт из этого списка.</div></div>`:""}</div>`:""}
+    ${depBox}
     <div class="box" style="margin-bottom:12px"><h3>Последние 6 месяцев</h3>${chart}</div>
     ${dayBox}
     <div class="an-grid" style="margin-top:0">${catBox("income","Приход по категориям")}${catBox("expense","Расходы по категориям")}</div>
-    ${(()=>{ const g={}; t.rows.filter(x=>x.usd!==null).forEach(x=>{ const k=x.type+"|"+(x.product||"Без описания")+"|"+x.category; const o=g[k] ||= {type:x.type,p:x.product||"Без описания",c:x.category,s:0,n:0}; o.s+=x.usd; o.n++; });
+    ${(()=>{ const g={}; t.rows.filter(x=>x.usd!==null).forEach(x=>{ const p=x.acc?x.category:(x.product||"Без описания"), k=x.type+"|"+p+"|"+x.category; const o=g[k] ||= {type:x.type,p,c:x.acc?"авто из аккаунтов":x.category,s:0,n:0}; o.s+=x.usd; o.n++; });
       const top=tp=>Object.values(g).filter(o=>o.type===tp).sort((a,b)=>b.s-a.s).slice(0,6);
       const box=(tp,title)=>{ const l=top(tp); return `<div class="box"><h3>${title}</h3>${l.length?`<table><tbody>${l.map(o=>`<tr><td>${esc(o.p)}<div class="muted" style="font-size:11px">${esc(o.c)}</div></td><td class="r muted num">${o.n}×</td><td class="r num">$${fmt(o.s)}</td></tr>`).join("")}</tbody></table>`:'<div class="muted">Пусто.</div>'}</div>`; };
       return `<div class="an-grid" style="margin-top:12px">${box("income","Что продали — топ")}${box("expense","На что потратили — топ")}</div>`; })()}
     <div class="box" style="margin-top:12px"><h3>Записи за ${ymLabel(ym).toLowerCase()}</h3>
-      ${list.length?list.map(x=>`<div class="went"><span class="ftag ${x.type}">${x.type==="income"?"Приход":"Расход"}</span><div class="wt"><b>${esc(x.product||x.category)}</b>${x.product?` <span class="muted" style="font-size:12px">${esc(x.category)}</span>`:""}<div class="wn">${new Date((x.date||localToday())+"T12:00:00").toLocaleDateString("ru-RU")}${x.note?" · "+esc(x.note):""}${x.auto?(x.category===FIN_CARDS?" · с карточек":" · из выплат"):""}${(()=>{ const nm=x.createdBy&&x.createdBy!==S.uid?Store.users.find(u=>u.id===x.createdBy)?.name:""; return nm?" · "+esc(nm):""; })()}</div></div>
-        <span class="num ${x.type==='income'&&n(x.amount)>=0?'pos':''}">${(x.type==="income")===(n(x.amount)>=0)?"+":"−"}${fmt(Math.abs(n(x.amount)),n(x.amount)%1?2:0)} ${esc(x.currency||"USD")}</span>
-        ${x.auto?'<span style="width:22px"></span>':`<button class="tdel" data-fdel="${esc(x.id)}" aria-label="Удалить запись" title="Удалить">×</button>`}</div>`).join(""):'<div class="muted">В этом месяце записей нет. Добавьте приход или расход кнопками сверху.</div>'}</div>
+      ${list.length?accGroups+list.filter(x=>!x.acc).map(fRow).join(""):'<div class="muted">В этом месяце записей нет. Добавьте приход или расход кнопками сверху.</div>'}</div>
     <div class="box" style="margin-top:12px"><h3>Категории</h3>
       ${["income","expense"].map(tp=>`<div class="fcats"><div class="k" style="font-size:12px;color:var(--muted);margin-bottom:6px">${tp==="income"?"Приход":"Расходы"}</div><div class="chips">
         ${finCats()[tp].map(c=>`<span class="chip">${esc(c)} <button class="chipx" data-fcdel="${tp}|${esc(c)}" aria-label="Удалить категорию ${esc(c)}">×</button></span>`).join("")}
-        ${tp==="expense"?`<span class="chip" style="opacity:.6" title="Считается само из выплат во вкладке «Работники»">${FIN_PAY} · авто</span>`:`<span class="chip" style="opacity:.6" title="Считается само из «Выведено» в аккаунтах, без доли партнёра">${FIN_CARDS} · авто</span>`}
+        ${(tp==="expense"?[[FIN_DEP,"«Депозит» в аккаунтах — в день, когда дали"],[FIN_EXP,"«Расходы и комиссии» в аккаунтах"],[FIN_FEE,"Доля партнёра с прибыли — в день вывода"],[FIN_PAY,"Выплаты во вкладке «Работники»"]]:[[FIN_WD,"«Выведено» в аккаунтах — в день вывода"]]).map(([c,tt])=>`<span class="chip" style="opacity:.6" title="Считается само: ${tt}">${c} · авто</span>`).join("")}
         <input class="chipnew" data-fcadd="${tp}" placeholder="+ категория, Enter"></div></div>`).join("")}
       <div class="hint">Удаление категории не трогает уже сделанные записи.</div></div>`;
 }
@@ -1124,12 +1219,14 @@ function renderFinWorker(el){
 }
 function initFin(){
   if(FIN.unsub.length) return;
-  FIN.unsub.push(S.db.collection("fin").onSnapshot(s=>{ FIN.entries=s.docs.map(d=>({id:d.id,...d.data()})); if(S.view==="fin") renderFin(); },()=>{}));
-  FIN.unsub.push(S.db.doc("fincat/main").onSnapshot(s=>{ FIN.cats=s.exists?{income:[...(s.data().income||[])],expense:[...(s.data().expense||[])]}:null; if(S.view==="fin") renderFin(); },()=>{}));
+  FIN.unsub.push(S.db.collection("fin").onSnapshot(s=>{ FIN.entries=s.docs.map(d=>({id:d.id,...d.data()})); if(S.view==="fin") later(renderFin); },()=>{}));
+  FIN.unsub.push(S.db.doc("fincat/main").onSnapshot(s=>{ FIN.cats=s.exists?{income:[...(s.data().income||[])],expense:[...(s.data().expense||[])]}:null; if(S.view==="fin") later(renderFin); },()=>{}));
 }
 $("fin").addEventListener("click",async e=>{
   const dr=e.target.closest("[data-day]"); if(dr){ FIN.openDay=FIN.openDay===dr.dataset.day?null:dr.dataset.day; return renderFin(); }
   if(e.target.closest("[data-nodate]")){ FIN.showNoDate=!FIN.showNoDate; return renderFin(); }
+  if(e.target.closest("[data-lost]")){ FIN.showLost=!FIN.showLost; return renderFin(); }
+  const fa=e.target.closest("[data-facc]"); if(fa){ FIN.openAcc=FIN.openAcc===fa.dataset.facc?"":fa.dataset.facc; return renderFin(); }
   const oa=e.target.closest("[data-oacc]"); if(oa) return openAccount(oa.dataset.oacc);
   const m=e.target.closest("[data-fm]"); if(m){ FIN.month=shiftYm(FIN.month,+m.dataset.fm); return renderFin(); }
   const c=e.target.closest("[data-ym]"); if(c){ FIN.month=c.dataset.ym; return renderFin(); }
@@ -1140,7 +1237,7 @@ $("fin").addEventListener("click",async e=>{
 });
 $("fin").addEventListener("keydown",e=>{ const i=e.target.closest("[data-fcadd]"); if(!i||e.key!=="Enter") return; e.preventDefault();
   const v=i.value.trim(); if(!v) return; const c2=structuredClone(finCats()); const tp=i.dataset.fcadd;
-  if(c2[tp].some(x=>x.toLowerCase()===v.toLowerCase())||v===FIN_PAY||v===FIN_CARDS){ toast("Такая категория уже есть."); return; } c2[tp].push(v); saveCats(c2); });
+  if(c2[tp].some(x=>x.toLowerCase()===v.toLowerCase())||FIN_AUTO.some(c=>c.toLowerCase()===v.toLowerCase())){ toast("Такая категория уже есть."); return; } c2[tp].push(v); saveCats(c2); });
 (function(){ let tip; const el=$("fin");
   el.addEventListener("pointerover",e=>{ const c=e.target.closest("[data-tip]"); if(!c) return; tip ||= Object.assign(document.createElement("div"),{className:"ftip"}); document.body.appendChild(tip);
     tip.textContent=c.dataset.tip; const r=c.getBoundingClientRect(); tip.style.left=Math.min(window.innerWidth-tip.offsetWidth-8,Math.max(8,r.left+r.width/2-tip.offsetWidth/2))+"px"; tip.style.top=(r.top-tip.offsetHeight-8+scrollY)+"px"; });
@@ -1220,9 +1317,13 @@ function renderAnalytics(){
     </div>`;
 }
 var renderDepth=0, renderLater=false;
+const htmlCache=new WeakMap();   // не перезаливаем DOM тем же самым содержимым — это и есть основная цена перерисовки
+function setHTML(el,h){ if(!el||htmlCache.get(el)===h) return; htmlCache.set(el,h); el.innerHTML=h; }
+const laterSet=new Set();   // внутри одной синхронизации каждый экран рисуется один раз, а не по разу на каждую подписку
+function later(fn){ if(renderDepth) laterSet.add(fn); else fn(); }
 function render(){
   if(renderDepth){ renderLater=true; return; }
-  $("dlAcc").innerHTML=S.accounts.map(a=>`<option value="${esc((flag(a.country)?flag(a.country)+" ":"")+(a.label||""))}">${esc([a.bookmaker,a.country,a.owner].filter(Boolean).join(" · "))}</option>`).join("");
+  setHTML($("dlAcc"),S.accounts.map(a=>`<option value="${esc((flag(a.country)?flag(a.country)+" ":"")+(a.label||""))}">${esc([a.bookmaker,a.country,a.owner].filter(Boolean).join(" · "))}</option>`).join(""));
   updateTaskBadge(); if(S.view==="tasks") renderTasks();
   if (S.view==="home"||!S.view){ renderHome(); }
   if (S.view==="fin") renderFin();   // поправили аккаунт прямо из Финансов — суммы и список обновляются сразу
@@ -1235,10 +1336,11 @@ function render(){
   fillSelect($("fCountry"), uniq("country"), "Все страны");
   if ($("fStatus").options.length<2)
     $("fStatus").innerHTML=`<option value="">Все статусы</option>`+Object.entries(STATUSES).map(([k,v])=>`<option value="${k}">${v.t}</option>`).join("");
-  $("dlBook").innerHTML=uniq("bookmaker").map(v=>`<option>${esc(v)}</option>`).join("");
-  $("dlCountry").innerHTML=uniq("country").map(v=>`<option>${esc(v)}</option>`).join("");
-  $("dlMethod").innerHTML=uniq("method").map(v=>`<option>${esc(v)}</option>`).join("");
+  setHTML($("dlBook"),uniq("bookmaker").map(v=>`<option>${esc(v)}</option>`).join(""));
+  setHTML($("dlCountry"),uniq("country").map(v=>`<option>${esc(v)}</option>`).join(""));
+  setHTML($("dlMethod"),uniq("method").map(v=>`<option>${esc(v)}</option>`).join(""));
 
+  if (S.view!=="card"){ renderStats(filtered()); if(!$("analytics").hidden) renderAnalytics(); return; }   // таблица аккаунтов не видна (контора не открыта) — не строим её зря
   const list = filtered().sort((a,b)=>(a.bookmaker||"").localeCompare(b.bookmaker||"")||(a.label||"").localeCompare(b.label||"",undefined,{numeric:true}));
   renderStats(list); renderMoney(list);
 
@@ -1264,8 +1366,6 @@ function render(){
   else if (!list.length){ empty.hidden=false; empty.textContent="По этим фильтрам ничего нет."; }
   else empty.hidden=true;
   resolveNames();
-  if(!$("analytics").hidden) renderAnalytics();
-  if(S.view==="fin") renderFin();
 }
 
 async function resolveNames(){
@@ -1546,7 +1646,12 @@ async function saveAccount(){
     doc.wdLog=log; doc.feePartner=doc.partner;
     const fee=r2(sumOf(log,"fee")), was=prev?feeState(prev):{fee:0,paid:0,owe:0}, wasPaid=was.fee>0&&was.owe<=0;
     let paid=was.paid; if(!!a.feePaid!==wasPaid) paid=a.feePaid?fee:0;   // галочку не трогали — оплаченное остаётся как было
-    doc.feePaidAmt=r2(Math.max(0,Math.min(paid,fee))); doc.feePaid=fee>0&&doc.feePaidAmt>=fee-0.005; }
+    doc.feePaidAmt=r2(Math.max(0,Math.min(paid,fee))); doc.feePaid=fee>0&&doc.feePaidAmt>=fee-0.005;
+    // деньги «по факту»: что изменилось в депозите, выводах и комиссиях — записываем на сегодня (у нового аккаунта депозит — на дату запуска)
+    const td=localToday(), same=prev&&curOf(prev)===doc.currency;
+    const cb=prev?(same?(cashLogOf(prev)||cashBase(prev)):cashBase(doc,log)):[];   // сменили валюту — пересобираем по датам аккаунта
+    let fx=cashFix(doc,cb,td); if(!prev&&doc.startDate&&doc.startDate<=td) fx=fx.map(e=>e.k==="dep"||e.k==="exp"?{...e,d:doc.startDate}:e);
+    doc.cashLog=cb.concat(fx); }
   doc.updatedAt=new Date().toISOString(); doc.updatedBy=S.uid||"";
   // изменения сразу на экране и окно закрывается; Google подтверждает в фоне. Не принял — плашка «Открыть и сохранить ещё раз»
   const ref=a.id?S.db.collection("accounts").doc(a.id):S.db.collection("accounts").doc();
@@ -1869,7 +1974,8 @@ function notifyAll(bg){
   if(bg&&pressed){ missedNotify=true; return; }
   renderDepth++; try{ Store.subs.forEach(s=>{ try{ s.fn(s.doc?docSnap(s.path):colSnap(s.path)); }catch(e){ console.error(e); } }); }
   finally{ renderDepth--; }
-  if(!renderDepth&&renderLater){ renderLater=false; render(); } }   // все подписчики → одна перерисовка вместо трёх
+  if(!renderDepth){ if(renderLater){ renderLater=false; laterSet.delete(renderFin); render(); }   // render() сам рисует «Финансы»
+    const fs=[...laterSet]; laterSet.clear(); fs.forEach(f=>{ try{ f(); }catch(e){ console.error(e); } }); } }   // все подписчики → одна перерисовка вместо трёх
 { const release=()=>{ pressed=false; if(missedNotify){ missedNotify=false; setTimeout(()=>notifyAll(true),80); } };
   addEventListener("pointerdown",()=>{ pressed=true; },true);
   addEventListener("pointerup",release,true); addEventListener("pointercancel",release,true); addEventListener("blur",release); }
