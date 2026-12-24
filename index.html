@@ -298,7 +298,7 @@ th.r,td.r{text-align:right}
 .pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
 .st-active{background:var(--s-active);color:var(--s-active-i)} .st-limit{background:var(--s-limit);color:var(--s-limit-i)}
 .st-block{background:var(--s-block);color:var(--s-block-i)} .st-verif{background:var(--s-verif);color:var(--s-verif-i)}
-.st-closed{background:var(--s-closed);color:var(--s-closed-i)} .st-done{background:#0F2640;color:#6FB8FF} .st-stolen{background:#3A1E0E;color:#FF9A52} .st-ready{background:#35123A;color:#F57CF2} .st-inwork{background:#0D2A2A;color:#3DDBD9}
+.st-closed{background:var(--s-closed);color:var(--s-closed-i)} .st-done{background:#0F2640;color:#6FB8FF} .st-stolen{background:#3A1E0E;color:#FF9A52} .st-given{background:#1A1F3D;color:#9BA8FF} .st-ready{background:#35123A;color:#F57CF2} .st-inwork{background:#0D2A2A;color:#3DDBD9}
 input[type=date]{color-scheme:dark}
 .days{display:block;font-size:11px;color:var(--muted);margin-top:3px}
 .best{color:var(--v1);font-weight:700}
@@ -509,7 +509,7 @@ textarea{resize:vertical;min-height:64px}
 const STATUSES = {
   ready:{t:"Готов к запуску",c:"st-ready",col:"#F57CF2"}, inwork:{t:"В работе",c:"st-inwork",col:"#3DDBD9"},
   active:{t:"Активен",c:"st-active",col:"#B6FF1A"}, limit:{t:"Порезан",c:"st-limit",col:"#FFC24D"},
-  verif:{t:"Верификация",c:"st-verif",col:"#C79BFF"}, block:{t:"Блок",c:"st-block",col:"#FF6E88"}, done:{t:"Отыграно",c:"st-done",col:"#4DA3FF"}, closed:{t:"Закрыт",c:"st-closed",col:"#8A97B4"}, stolen:{t:"Украли",c:"st-stolen",col:"#FF8A3D"}
+  verif:{t:"Верификация",c:"st-verif",col:"#C79BFF"}, block:{t:"Блок",c:"st-block",col:"#FF6E88"}, done:{t:"Отыграно",c:"st-done",col:"#4DA3FF"}, closed:{t:"Закрыт",c:"st-closed",col:"#8A97B4"}, stolen:{t:"Украли",c:"st-stolen",col:"#FF8A3D"}, given:{t:"Отдали партнёрам",c:"st-given",col:"#9BA8FF"}
 };
 const FLAGS = {"чехия":"🇨🇿","италия":"🇮🇹","польша":"🇵🇱","германия":"🇩🇪","испания":"🇪🇸","франция":"🇫🇷","австрия":"🇦🇹","словакия":"🇸🇰","румыния":"🇷🇴","греция":"🇬🇷","португалия":"🇵🇹","нидерланды":"🇳🇱","голландия":"🇳🇱","бельгия":"🇧🇪","венгрия":"🇭🇺","хорватия":"🇭🇷","украина":"🇺🇦","казахстан":"🇰🇿","россия":"🇷🇺","болгария":"🇧🇬","швеция":"🇸🇪","дания":"🇩🇰","финляндия":"🇫🇮","норвегия":"🇳🇴","ирландия":"🇮🇪","англия":"🇬🇧","великобритания":"🇬🇧","швейцария":"🇨🇭","словения":"🇸🇮","сербия":"🇷🇸","литва":"🇱🇹","латвия":"🇱🇻","эстония":"🇪🇪","кипр":"🇨🇾","молдова":"🇲🇩","грузия":"🇬🇪","армения":"🇦🇲","азербайджан":"🇦🇿","турция":"🇹🇷","бразилия":"🇧🇷"};
 const CURRENCIES=["CZK","EUR","PLN","USD","CLP","RON","HUF","UAH","KZT"];
@@ -672,7 +672,7 @@ function renderMoney(list){
 }
 
 const today=()=>new Date().toISOString().slice(0,10);
-const FINAL=["done","block","closed","stolen"];
+const FINAL=["done","block","closed","stolen","given"];
 function daysOf(a){ if(!a.startDate) return null; const s=new Date(a.startDate), e=a.endDate?new Date(a.endDate):new Date();
   const d=Math.round((e-s)/864e5); return isFinite(d)&&d>=0?d:null; }
 const WD=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
@@ -1090,9 +1090,11 @@ function renderFin(){
   const list=[...t.rows].sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(b.createdAt||"").localeCompare(a.createdAt||""));
   // депозиты: сколько сейчас крутится в незакрытых аккаунтах и сколько слито в закрытых (блок, украли, закрыт, отыграно в минус)
   const depBox=(()=>{ let play=0,np=0,lost=0,miss=0; const L=[], bySt={};
-    for(const a of S.accounts){ const left=n(a.deposit)+n(a.expenses)-n(a.withdrawn); if(left<=0.005) continue;
+    for(const a of S.accounts){ if(a.status==="given") continue;   // отдали партнёрам — не наш депозит и не слитый
+      const left=n(a.deposit)+n(a.expenses)-n(a.withdrawn); if(left<=0.005) continue;
       const usd=toUSD(left,curOf(a)||"USD"); if(usd===null){ miss++; continue; }
-      if(FINAL.includes(a.status)){ lost+=usd; L.push([a,usd]); bySt[a.status]=(bySt[a.status]||0)+1; } else { play+=usd; np++; } }
+      if(!FINAL.includes(a.status)){ play+=usd; np++; continue; }
+      lost+=usd; bySt[a.status]=(bySt[a.status]||0)+1; L.push([a,usd]); }
     if(!np&&!L.length) return "";
     const st=Object.entries(bySt).sort((x,y)=>y[1]-x[1]).map(([k,c])=>`${STATUSES[k]?.t||k} ${c}`).join(" · ");
     return `<div class="box" style="margin-bottom:12px"><h3>Депозиты</h3><div class="wtop" style="margin:0">
@@ -1102,7 +1104,7 @@ function renderFin(){
         ${FIN.showLost?`<div class="ndlist">${L.sort((x,y)=>y[1]-x[1]).map(([a,usd])=>`<button class="ndrow" data-oacc="${esc(a.id)}"><b>${esc(a.label||"Без номера")}</b>
           <span>${esc([a.bookmaker,a.country,STATUSES[a.status]?.t].filter(Boolean).join(" · "))}</span><span class="num neg">−$${fmt(usd)}</span></button>`).join("")}</div>`:""}`:""}
       ${miss?`<div class="hint">${miss} акк. в валюте без курса не вошли.</div>`:""}
-      <div class="hint">Депозит идёт в расходы в день, когда его дали, вывод — в приход в день, когда вывели. Месяц с новыми запусками может быть в минусе — деньги лежат в депозитах. «Слито» — сколько не вернулось по закрытым аккаунтам.</div></div>`; })();
+      <div class="hint">Депозит идёт в расходы в день, когда его дали, вывод — в приход в день, когда вывели. «Слито» — сколько не вернулось по закрытым аккаунтам: блок, украли, закрыт, отыграно в минус (аккаунт, который успел вывести больше депозита, сюда не попадает).</div></div>`; })();
   const fRow=x=>`<div class="went"><span class="ftag ${x.type}">${x.type==="income"?"Приход":"Расход"}</span><div class="wt"><b>${esc(x.product||x.category)}</b>${x.product?` <span class="muted" style="font-size:12px">${esc(x.category)}</span>`:""}<div class="wn">${new Date((x.date||localToday())+"T12:00:00").toLocaleDateString("ru-RU")}${x.note?" · "+esc(x.note):""}${x.auto?(x.acc?" · из аккаунта":" · из выплат"):""}${(()=>{ const nm=x.createdBy&&x.createdBy!==S.uid?Store.users.find(u=>u.id===x.createdBy)?.name:""; return nm?" · "+esc(nm):""; })()}</div></div>
         <span class="num ${x.type==='income'&&n(x.amount)>=0?'pos':''}">${(x.type==="income")===(n(x.amount)>=0)?"+":"−"}${fmt(Math.abs(n(x.amount)),n(x.amount)%1?2:0)} ${esc(x.currency||"USD")}</span>
         ${x.auto?'<span style="width:22px"></span>':`<button class="tdel" data-fdel="${esc(x.id)}" aria-label="Удалить запись" title="Удалить">×</button>`}</div>`;
@@ -1449,7 +1451,7 @@ function openAccount(id){
     let t = (typeof id==="object" && id) || LS.get("last") || {};
     if (S.card && !(typeof id==="object" && id)){ const same=S.accounts.filter(x=>inCard(x,S.card)); const last=same[same.length-1]||{};
       t={bookmaker:S.card.bookmaker,country:S.card.country,currency:S.card.currency||last.currency||COUNTRY_CUR[(S.card.country||"").toLowerCase()]||"",method:last.method||t.method||"",card:last.card||"",partner:last.partner||""}; }
-    a = {status:"active",startDate:today(),blocks:[],bookmaker:t.bookmaker||"",country:t.country||"",currency:t.currency||"",method:t.method||"",card:t.card||"",partner:t.partner||""};
+    a = {status:"ready",startDate:today(),blocks:[],bookmaker:t.bookmaker||"",country:t.country||"",currency:t.currency||"",method:t.method||"",card:t.card||"",partner:t.partner||""};
     if (a.bookmaker) a.label = nextLabel(a.bookmaker);
     id = null;
   }
@@ -1829,7 +1831,7 @@ const IMP_GUESS=[[/выигр|прибыл|profit/,""],[/%|партн/,"feeFix"]
   [/депоз|deposit|^деп$/,"deposit"],[/вывод|выведен|withdraw/,"withdrawn"],[/расход|комисс|expense/,"expenses"],[/логин|username|user ?name|юзер/,"login"],[/почт|mail/,"email"],[/парол|pass/,"accPassword"],
   [/телеф|phone|^тел|^номер$/,"phone"],[/фио|владел|owner|^имя|name/,"owner"],[/статус|status/,"status"],[/адрес|address/,"address"],
   [/описан|заметк|коммент|note/,"notes"],[/^n$|^№$|^#$|акк|назван|label/,"label"]];
-const IMP_STATUS=[[/готов к|запуск|ready/,"ready"],[/в работе|in ?work/,"inwork"],[/актив|active|работ/,"active"],[/порез|limit|лимит/,"limit"],[/вериф|verif|kyc/,"verif"],[/блок|block|бан/,"block"],[/отыгр|done|готов/,"done"],[/закрыт|close/,"closed"],[/укра|stolen|краж/,"stolen"]];
+const IMP_STATUS=[[/отдал|партн/,"given"],[/готов к|запуск|ready/,"ready"],[/в работе|in ?work/,"inwork"],[/актив|active|работ/,"active"],[/порез|limit|лимит/,"limit"],[/вериф|verif|kyc/,"verif"],[/блок|block|бан/,"block"],[/отыгр|done|готов/,"done"],[/закрыт|close/,"closed"],[/укра|stolen|краж/,"stolen"]];
 const impGuess=h=>{ const s=String(h||"").toLowerCase().replace(/\(.*?\)/g,"").replace(/\s+/g," ").trim(); if(!s) return null; const g=IMP_GUESS.find(([re])=>re.test(s)); return g?g[1]:null; };
 const impNum=v=>{ const s=String(v||"").replace(/[\s ]/g,"").replace(/[^\d,.\-]/g,""); if(!s) return ""; const x=s.replace(/,(?=\d{1,2}$)/,".").replace(/,/g,""); return x!==""&&isFinite(+x)?String(+x):""; };
 function impDate(v){ v=String(v||"").trim(); let m;
