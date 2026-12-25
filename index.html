@@ -183,6 +183,21 @@ input[type=time]{color-scheme:dark}
 .advrow .grow{flex:1 1 180px}
 .ptag.adv{background:#0F2640;color:#6FB8FF}
 .ptag.fine{background:#3A1218;color:#FF6E88}
+.box.chk{margin-bottom:14px} .box.chk h3{display:flex;justify-content:space-between;margin:0 0 10px}
+.chkrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 13px;margin-bottom:6px;color:var(--ink);font:inherit;cursor:pointer}
+.chkrow:hover{border-color:var(--line2)} .chkrow .ct{flex:1;min-width:0}
+.chkrow .cb{width:22px;height:22px;flex:none;border-radius:7px;border:2px solid var(--line2);display:grid;place-items:center;font-weight:800;font-size:13px}
+.chkrow.on .cb{background:var(--s-active);border-color:var(--s-active-i);color:var(--s-active-i)} .chkrow.on .ct{color:var(--muted);text-decoration:line-through}
+.chkcfg{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)} .chkcfg .muted{font-size:12px}
+.chkadd{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.chkadd input,.chkadd select{border:1px solid var(--line2);background:var(--bg2);border-radius:10px;padding:8px 10px;color:var(--ink);font:inherit} .chkadd .grow{flex:1 1 240px}
+.ckdays{display:flex;gap:4px} .ckd{border:1px solid var(--line2);background:none;color:var(--muted);border-radius:8px;padding:6px 8px;font:inherit;font-size:12px;cursor:pointer}
+.ckd.on{background:var(--s-active);color:var(--s-active-i);border-color:var(--s-active-i)}
+.wnums.ckn{margin-top:6px}
+.cgwrap{overflow-x:auto} .cg{border-collapse:collapse;font-size:12px;min-width:100%}
+.cg th{font-weight:500;color:var(--muted);padding:4px 3px;text-align:center;line-height:1.2} .cg th.td{color:var(--ink)}
+.cg td{text-align:center;padding:5px 3px;border-top:1px solid var(--line);min-width:26px} .cg td.cgt{text-align:left;padding-right:10px;min-width:160px;max-width:260px}
+.cg1{color:var(--pos);font-weight:700} .cgx{color:var(--neg);font-weight:700;background:rgba(255,80,110,.06)} .cgp{color:var(--muted)}
 .wpen{background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer;display:flex;flex-direction:column}
 .wpen i{font-style:normal;font-size:11px;color:var(--muted)} .wpen:hover i{color:var(--ink)}
 .ptag.warn{background:#2E2410;color:#FFC24D}
@@ -857,6 +872,33 @@ function taskClicks(root){
 /* ---------- work / payroll ---------- */
 const W={owner:false, prices:[], my:[], myPay:[], workers:{}, unsub:{}, open:{}};
 const money=v=>"$"+fmt(v, Math.round(v)===v?0:2);
+// ===== ежедневный чек-лист =====
+// список дел — settings/checklist {items:[{id,text,who:"all"|id работника,days:[1..7] (пусто — каждый день),from,to}]}, пишет только владелец
+// отметки работника — settings/check_<id> в поле hidden: {"2026-12-25":{"id пункта":"14:05"}}. Это единственное поле настроек,
+// которое сервер разрешает менять работнику, поэтому Code.gs трогать не нужно. Храним 90 дней.
+const CHK={items:[],marks:{},newDays:[]};
+const jsonOf=(v,def)=>{ if(v&&typeof v==="object") return v; if(typeof v==="string"&&v){ try{ return JSON.parse(v); }catch(e){} } return def; };
+const DOW=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
+const dowOf=d=>{ const x=new Date(d+"T12:00:00").getDay(); return x===0?7:x; };
+function chkFor(uid,d){ return CHK.items.filter(it=>(it.who==="all"||it.who===uid)&&(!it.from||it.from<=d)&&(!it.to||d<it.to)&&(!(it.days||[]).length||it.days.includes(dowOf(d)))); }
+function chkDay(uid,d){ const items=chkFor(uid,d), m=(CHK.marks[uid]||{})[d]||{}; return {items,m,done:items.filter(it=>m[it.id]).length,total:items.length}; }
+function chkMissed(uid,days){ let miss=0; for(let i=1;i<=days;i++){ const x=chkDay(uid,addDays(-i)); miss+=x.total-x.done; } return miss; }
+function chkGrid(uid){ const td=localToday(), days=[...Array(14)].map((_,i)=>addDays(i-13));
+  const items=CHK.items.filter(it=>days.some(d=>chkFor(uid,d).includes(it))); if(!items.length) return "";
+  const miss=chkMissed(uid,13);
+  return `<div class="wday chkgrid"><h3><span>Чек-лист — последние 14 дней</span><span class="num ${miss?"neg":""}">${miss?"пропущено "+miss:"всё сделано"}</span></h3><div class="cgwrap"><table class="cg"><thead><tr><th></th>${days.map(d=>`<th class="${d===td?"td":""}">${DOW[dowOf(d)-1]}<br>${d.slice(8)}</th>`).join("")}</tr></thead><tbody>
+    ${items.map(it=>`<tr><td class="cgt">${esc(it.text)}</td>${days.map(d=>{ if(!chkFor(uid,d).includes(it)) return '<td class="cg0"></td>'; const t=((CHK.marks[uid]||{})[d]||{})[it.id];
+      return t?`<td class="cg1" title="Отмечено в ${esc(t)}">✓</td>`:d===td?'<td class="cgp" title="Сегодня, ещё не отмечено">·</td>':'<td class="cgx" title="Пропущено">✗</td>'; }).join("")}</tr>`).join("")}
+    </tbody></table></div><div class="hint">✓ — сделано (наведи, чтобы увидеть время), ✗ — пропущено, пусто — в этот день не нужно.</div></div>`; }
+function chkCfgBox(){ const ws=(Store.users||[]).filter(u=>u.role!=="owner"&&u.active!==false), live=CHK.items.filter(it=>!it.to);
+  return `<div class="box" style="margin-top:16px"><h3 style="margin:0 0 10px">Ежедневный чек-лист</h3>
+    ${live.map(it=>`<div class="chkcfg"><div><b>${esc(it.text)}</b><div class="muted">${it.who==="all"?"все":esc(uname(it.who)||"работник")} · ${(it.days||[]).length?it.days.map(d=>DOW[d-1]).join(", "):"каждый день"}</div></div><button class="tdel" data-chkdel="${esc(it.id)}" aria-label="Убрать пункт" title="Убрать">×</button></div>`).join("")||'<div class="muted" style="margin-bottom:8px">Пока пусто — добавь, что работники должны делать регулярно.</div>'}
+    <div class="chkadd"><input id="ckText" class="grow" placeholder="Что делать, например: проверить, что все боты работают" aria-label="Что делать">
+      <select id="ckWho" aria-label="Кто">${[["all","Все"],...ws.map(u=>[u.id,u.name])].map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join("")}</select>
+      <span class="ckdays" role="group" aria-label="Дни недели">${DOW.map((d,i)=>`<button class="ckd ${CHK.newDays.includes(i+1)?"on":""}" data-ckd="${i+1}" aria-pressed="${CHK.newDays.includes(i+1)}">${d}</button>`).join("")}</span>
+      <button class="btn primary" id="ckAdd">+ Добавить</button></div>
+    <div class="hint">Дни не выбраны — каждый день. Работник видит свой список на сегодня и отмечает сделанное, ты видишь, что пропущено. Убранный пункт остаётся в истории.</div></div>`; }
+async function saveChk(items){ try{ await S.db.doc("settings/checklist").set({items}); }catch(e){ toast("Чек-лист не сохранился."); } }
 function payIndex(pays){ const s=new Set(); pays.forEach(p=>(p.entryIds||[]).forEach(id=>s.add(id))); return s; }
 function sumE(list){ return list.reduce((x,e)=>x+n(e.price)*(n(e.qty)||1),0); }
 function weekStart(){ const d=new Date(); d.setDate(d.getDate()-((d.getDay()+6)%7)); return dstr(d); }
@@ -905,7 +947,11 @@ function renderWork(){
   // фоновая синхронизация перерисовывает вкладку — не теряем то, что работник уже начал вписывать
   const keep=["wTitle","wPrice","wQty","wDate","wAcc","wNote"].map(id=>[id,$(id)?.value]).filter(x=>x[1]!==undefined), foc=document.activeElement?.id;
   const st=stats(W.my,W.myPay);
-  el.innerHTML=`
+  const ck=(()=>{ const x=chkDay(S.uid,localToday()); if(!x.total) return ""; const y=chkDay(S.uid,addDays(-1)), ym=y.total-y.done;
+    return `<div class="box chk"><h3>Чек-лист на сегодня <span class="${x.done===x.total?"pos":"muted"}">${x.done} из ${x.total}</span></h3>
+      ${x.items.map(it=>{ const t=x.m[it.id]; return `<button class="chkrow ${t?"on":""}" data-chk="${esc(it.id)}" aria-pressed="${!!t}"><span class="cb">${t?"✓":""}</span><span class="ct">${esc(it.text)}</span><span class="muted">${t?esc(t):""}</span></button>`; }).join("")}
+      ${ym?`<div class="hint" style="color:var(--neg)">Вчера не отмечено: ${ym}</div>`:""}<div class="hint">Отмечай, как сделал. Нажал случайно — нажми ещё раз.</div></div>`; })();
+  el.innerHTML=`${ck}
     <div class="wtop">
       <div class="stat"><div class="k">К выплате</div><div class="v num neg">${money(st.unpaidSum)}</div>${dedNow(st).cover?`<div class="k">заработано ${money(st.gross)} − ${dedText(st,dedNow(st))}</div>`:""}</div>
       <div class="stat"><div class="k">Оплачено всего</div><div class="v num pos">${money(st.paidSum)}</div>${st.over?`<div class="k">ещё ${money(st.over)} вычтется из следующих записей</div>`:""}</div>
@@ -960,6 +1006,7 @@ async function delEntry(id){ if(!(await ask("Удалить запись?"))) re
 function renderOwnerWork(el){
   const ids=Object.keys(W.workers);
   // фоновая синхронизация перерисовывает вкладку — не теряем сумму аванса, которую владелец уже начал вписывать
+  const keepCk=[$("ckText")?.value||"",$("ckWho")?.value||"",document.activeElement?.id==="ckText"];
   const keepAdv=[...el.querySelectorAll(".advrow")].map(r=>[r.dataset.key,[...r.querySelectorAll("input")].map(i=>i.value),[...r.querySelectorAll("input")].indexOf(document.activeElement)]);
   let tu=0,tp=0,ta=0; ids.forEach(id=>{ const w=W.workers[id]; const s=stats(w.entries||[],w.pays||[]); w._s=s; tu+=s.unpaidSum; tp+=s.paidSum; ta+=s.over; });
   el.innerHTML=`
@@ -982,14 +1029,16 @@ function renderOwnerWork(el){
         ${W.adv?.[id]?`<div class="advrow" data-key="adv:${esc(id)}"><input data-advamt inputmode="decimal" placeholder="Сколько, $" aria-label="Сумма аванса, $"><input data-advnote class="grow" placeholder="Комментарий (необязательно)" aria-label="Комментарий">
           <button class="btn primary" data-advok="${esc(id)}">Записать аванс</button><button class="btn" data-wadv="${esc(id)}">Отмена</button>
           <div class="hint" style="flex-basis:100%;margin:0">Аванс вычтется из следующей выплаты: «Выплатить» покажет уже остаток.</div></div>`:""}
+        ${(()=>{ const x=chkDay(id,localToday()), m=chkMissed(id,7); return x.total||m?`<div class="wnums ckn"><span>Чек-лист сегодня<b class="${x.total&&x.done===x.total?"pos":""}">${x.done}/${x.total}</b></span><span>Пропущено за 7 дней<b class="${m?"neg":"pos"}">${m}</b></span></div>`:""; })()}
         <div class="wnums"><span>К выплате<b class="${s.unpaidSum?'neg':''}">${money(s.unpaidSum)}</b></span>${s.advance?`<span>Аванс выдан<b>${money(s.advance)}</b></span>`:""}${s.fines?`<span>Штрафы<b class="neg">${money(s.fines)}</b></span>`:""}<span>Оплачено<b>${money(s.paidSum)}</b></span>${s.pens.length?`<button class="wpen" data-wpens="${esc(id)}" title="Открыть все ошибки">Ошибок за месяц<b>${s.monthPens}</b><i>всего ${s.pens.length} →</i></button>`:""}<span>Сегодня<b>${money(s.today)}</b></span><span>Неделя<b>${money(s.week)}</b></span><span>Записей<b>${(w.entries||[]).length}</b></span></div>
-        ${W.open[id]?`<div class="wdet">${penBox(s,true,id)}${(w.entries||[]).length||s.pens.length?byDays(w.entries||[],s.paidIds,false,s.pens,s):'<div class="muted">Записей нет.</div>'}
+        ${W.open[id]?`<div class="wdet">${chkGrid(id)}${penBox(s,true,id)}${(w.entries||[]).length||s.pens.length?byDays(w.entries||[],s.paidIds,false,s.pens,s):'<div class="muted">Записей нет.</div>'}
           ${(w.pays||[]).some(p=>!isPen(p))?`<div class="wday"><h3><span>Выплаты</span></h3>${w.pays.filter(p=>!isPen(p)).sort((x,y)=>(y.date||"").localeCompare(x.date||"")).map(p=>payRow(p,s.advance>=n(p.amount)-0.005,id)).join("")}</div>`:""}</div>`:""}
       </div>`; }).join(""):'<div class="box empty">Работников пока нет — добавьте их в блоке «Доступы» ниже.</div>'}
     <div class="box" style="margin-top:16px"><h3 style="margin:0 0 10px">Прайс задач</h3>
       <div id="prices">${W.prices.map(p=>`<div class="prow" data-pid="${esc(p.id)}"><input value="${esc(p.name)}" data-f="name" aria-label="Название"><input value="${esc(p.price)}" data-f="price" inputmode="decimal" aria-label="Цена, $"><button class="tdel" data-pdel="${esc(p.id)}" aria-label="Удалить">×</button></div>`).join("")}</div>
       <div class="prow"><input id="pName" placeholder="Например: регистрация аккаунта"><input id="pPrice" inputmode="decimal" placeholder="Цена, $"><button class="btn" id="pAdd" style="padding:6px">+</button></div>
-      <div class="hint">Цена в $. Изменение цены не меняет уже сделанные записи. Работники могут написать свою задачу и цену — такие записи помечены «своя цена».</div></div>${usersBox()}`;
+      <div class="hint">Цена в $. Изменение цены не меняет уже сделанные записи. Работники могут написать свою задачу и цену — такие записи помечены «своя цена».</div></div>${chkCfgBox()}${usersBox()}`;
+  if($("ckText")){ $("ckText").value=keepCk[0]; if(keepCk[1]&&[...$("ckWho").options].some(o=>o.value===keepCk[1])) $("ckWho").value=keepCk[1]; if(keepCk[2]) $("ckText").focus(); }
   keepAdv.forEach(([key,vals,fi])=>{ const r=key&&el.querySelector(`.advrow[data-key="${CSS.escape(key)}"]`); if(!r) return; const ins=[...r.querySelectorAll("input")];
     vals.forEach((v,i)=>{ if(ins[i]) ins[i].value=v; }); if(fi>-1&&ins[fi]) ins[fi].focus(); });
   resolveNames();
@@ -1016,6 +1065,10 @@ async function initWork(){
   try{ W.owner=!!(await S.user?.isOwner()); }catch(e){}
   $("workTab").textContent=W.owner?"Работники":"Моя работа";
   $("finTab").hidden=false; $("finTab").textContent=W.owner?"Финансы":"Расходы"; initFin();
+  S.db.collection("settings").onSnapshot(s=>{ const rows=s.docs.map(d=>({id:d.id,...d.data()}));
+    CHK.items=jsonOf(rows.find(r=>r.id==="checklist")?.items,[]); CHK.marks={};
+    rows.filter(r=>String(r.id).startsWith("check_")).forEach(r=>{ CHK.marks[String(r.id).slice(6)]=jsonOf(r.hidden,{}); });
+    if(S.view==="work") later(renderWork); },()=>{});
   S.db.collection("pricelist").onSnapshot(s=>{ W.prices=s.docs.map(d=>({id:d.id,...d.data()})).sort((x,y)=>(x.createdAt||"").localeCompare(y.createdAt||"")); if(S.view==="work") later(renderWork); },()=>{});
   if(W.owner){
     S.db.collection("work").onSnapshot(s=>{ s.docs.forEach(d=>watchWorker(d.id)); if(S.view==="work") later(renderWork); },()=>{});
@@ -1029,6 +1082,17 @@ $("work").addEventListener("click",async e=>{
   if(e.target.id==="wAdd") return addEntry();
   const d=e.target.closest("[data-wdel]"); if(d) return delEntry(d.dataset.wdel);
   const o=e.target.closest("[data-wopen]"); if(o){ W.open[o.dataset.wopen]=!W.open[o.dataset.wopen]; return renderWork(); }
+  const ck=e.target.closest("[data-chk]"); if(ck){ const td=localToday(), id=ck.dataset.chk, all=structuredClone(CHK.marks[S.uid]||{}), day={...(all[td]||{})};
+    if(day[id]) delete day[id]; else day[id]=new Date().toTimeString().slice(0,5);
+    all[td]=day; const old=addDays(-90); Object.keys(all).forEach(k=>{ if(k<old) delete all[k]; });
+    CHK.marks[S.uid]=all; renderWork();   // отметка сразу на экране, Google догоняет в фоне
+    S.db.doc(`settings/check_${S.uid}`).update({hidden:all}).catch(()=>toast("Отметка не сохранилась — нажмите ещё раз.")); return; }
+  const cd=e.target.closest("[data-ckd]"); if(cd){ const d=+cd.dataset.ckd; CHK.newDays=CHK.newDays.includes(d)?CHK.newDays.filter(x=>x!==d):[...CHK.newDays,d].sort(); return renderWork(); }
+  if(e.target.id==="ckAdd"){ const text=$("ckText").value.trim(); if(!text){ toast("Напишите, что нужно делать."); $("ckText").focus(); return; }
+    const item={id:Math.random().toString(36).slice(2,9),text,who:$("ckWho").value||"all",days:[...CHK.newDays],from:localToday()};
+    CHK.items=[...CHK.items,item]; CHK.newDays=[]; $("ckText").value=""; renderWork(); saveChk(CHK.items); toast("Пункт добавлен"); return; }
+  const cx=e.target.closest("[data-chkdel]"); if(cx){ if(!(await ask("Убрать пункт из чек-листа? Прошлые отметки останутся в истории.","Убрать"))) return;
+    const td=localToday(); CHK.items=CHK.items.flatMap(it=>it.id!==cx.dataset.chkdel?[it]:(it.from>=td?[]:[{...it,to:td}])); renderWork(); saveChk(CHK.items); return; }
   const wp=e.target.closest("[data-wpens]"); if(wp){ W.open[wp.dataset.wpens]=true; renderWork(); [...$("work").querySelectorAll(".wcard")].find(c=>c.querySelector(`[data-wpens="${CSS.escape(wp.dataset.wpens)}"]`))?.querySelector(".penbox")?.scrollIntoView({block:"start",behavior:"smooth"}); return; }
   const y=e.target.closest("[data-wpay]"); if(y) return payWorker(y.dataset.wpay);
   const av=e.target.closest("[data-wadv]"); if(av){ W.adv ||= {}; W.adv[av.dataset.wadv]=!W.adv[av.dataset.wadv]; renderWork(); if(W.adv[av.dataset.wadv]) $("work").querySelector("[data-advamt]")?.focus(); return; }
